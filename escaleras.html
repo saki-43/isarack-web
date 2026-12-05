@@ -376,19 +376,21 @@ function calc(snap){
     if(driver==='t2'){
       upper=Math.min(escalones-1, Math.max(1, Math.round((num('t2len')-descLen-descLenP)/huella)));
       lower=escalones-upper;
-      setLen('t1len', lower*huella+ancho);
+      setLen('t1len', (lower-1)*huella+ancho);
       if(snap) setLen('t2len', upper*huella+descLen+descLenP);
       $('sT1').textContent=`Tramo 1 — resultado (${u})`;
       $('sT2').textContent=`Tramo 2 orilla a orilla (${u})`;
     } else {
-      lower=Math.min(escalones-1, Math.max(1, Math.round((num('t1len')-ancho)/huella)));
+      // El DESCANSO es el escalon #lower: el tramo 1 lleva lower-1 huellas y luego el
+      // descanso. Antes se dibujaba una huella de mas antes del descanso (Isaac, 5 dic 2026).
+      lower=Math.min(escalones-1, Math.max(1, Math.round((num('t1len')-ancho)/huella)+1));
       upper=escalones-lower;
       setLen('t2len', upper*huella+descLen+descLenP);
-      if(snap) setLen('t1len', lower*huella+ancho);
+      if(snap) setLen('t1len', (lower-1)*huella+ancho);
       $('sT1').textContent=`Tramo 1 orilla a orilla (${u})`;
       $('sT2').textContent=`Tramo 2 — resultado (${u})`;
     }
-    $('hintTramos').textContent=`${escalones} escalones · peralte ${fmt2(peralte)} ${UL()} — tramo 1: ${lower} huellas · tramo 2: ${upper} huellas`;
+    $('hintTramos').textContent=`${escalones} escalones · peralte ${fmt2(peralte)} ${UL()} — tramo 1: ${lower-1} huellas · descanso = escalón ${lower} · tramo 2: ${upper} huellas`;
   } else {
     lower=escalones; upper=0;
     $('hintPeralte').textContent=`${escalones} escalones → peralte real ${fmt2(peralte)} ${UL()}`;
@@ -439,7 +441,7 @@ function drawMetrics(r){
 function drawChips(c){
   let chips=[];
   if(c.esL){
-    chips.push(`Tramo inferior · ${c.lower} escalones`);
+    chips.push(`Tramo inferior · ${c.lower-1} huellas + descanso (escalón ${c.lower})`);
     chips.push(`Altura descanso · ${fmt(c.lower*c.peralte)} ${UL()}`);
     chips.push(`Descanso · ${c.descH} huellas (${fmt(c.descLen)} ${UL()})`);
     if(c.puntaHuellas>0) chips.push(`Descanso punta · ${c.puntaHuellas} huellas (${fmt(c.descLenP)} ${UL()})`);
@@ -501,7 +503,7 @@ function svgElevacion(o){
     <line x1="${X(0)}" y1="${H-padB+15}" x2="${X(maxX)}" y2="${H-padB+15}" stroke="${dim}"/>
     <line x1="${X(0)}" y1="${H-padB+12}" x2="${X(0)}" y2="${H-padB+18}" stroke="${dim}"/>
     <line x1="${X(maxX)}" y1="${H-padB+12}" x2="${X(maxX)}" y2="${H-padB+18}" stroke="${dim}"/>
-    <text x="${((X(0)+X(maxX))/2).toFixed(1)}" y="${H-padB+30}" font-size="13" fill="${txt}" text-anchor="middle">desarrollo ${fmt(desarrollo)}</text>
+    <text x="${((X(0)+X(maxX))/2).toFixed(1)}" y="${H-padB+30}" font-size="13" fill="${txt}" text-anchor="middle">desarrollo ${fmt(esL?maxX:desarrollo)}</text>
     <text x="${X(maxX*0.5).toFixed(1)}" y="${(Y(maxY*0.1)).toFixed(1)}" font-size="13" fill="${txt}" text-anchor="middle">diag ${fmt(diagonal)}</text>
     <text x="${padL}" y="${padT-6}" font-size="11" fill="#7a828c">huella ${fmt(huella)} · peralte ${fmt2(peralte)}</text>
   </svg>`;
@@ -529,7 +531,7 @@ function svgPlan_recta(escalones,huella,ancho,flipX){
 function svgPlanta(o){
   const {escalones,huella,ancho,esL,lower,upper,descLen,descLenP,flipX,flipY}=o;
   if(!esL) return svgPlan_recta(escalones,huella,ancho,flipX);
-  const t1=lower*huella, t2=upper*huella, d=descLen, dP=descLenP||0;
+  const t1=(lower-1)*huella, t2=upper*huella, d=descLen, dP=descLenP||0;
   const totX=d+t2+dP, totY=t1+ancho;
   const W=360,H=236,padL=52,padR=60,padT=36,padB=44;
   const s=Math.min((W-padL-padR)/totX,(H-padT-padB)/totY);
@@ -547,9 +549,9 @@ function svgPlanta(o){
       `<text x="${Xr(d+t2+dP/2).toFixed(1)}" y="${Yr(ancho/2).toFixed(1)}" font-size="9" fill="#8a4a2c" text-anchor="middle" dominant-baseline="middle">${fmt(dP)}</text>`;
   }
   let steps='',nums='';
-  for(let i=1;i<lower;i++){const yy=Yr(ancho+i*huella);steps+=`<line x1="${Xr(0).toFixed(1)}" y1="${yy.toFixed(1)}" x2="${Xr(ancho).toFixed(1)}" y2="${yy.toFixed(1)}" stroke="#DA6635" stroke-width="0.8" opacity="0.7"/>`;}
+  for(let i=1;i<lower-1;i++){const yy=Yr(ancho+i*huella);steps+=`<line x1="${Xr(0).toFixed(1)}" y1="${yy.toFixed(1)}" x2="${Xr(ancho).toFixed(1)}" y2="${yy.toFixed(1)}" stroke="#DA6635" stroke-width="0.8" opacity="0.7"/>`;}
   for(let i=1;i<upper;i++){const xx=Xr(d+i*huella);steps+=`<line x1="${xx.toFixed(1)}" y1="${Yr(0).toFixed(1)}" x2="${xx.toFixed(1)}" y2="${Yr(ancho).toFixed(1)}" stroke="#DA6635" stroke-width="0.8" opacity="0.7"/>`;}
-  for(let i=0;i<lower;i++){const yc=Yr(ancho+(i+0.5)*huella);nums+=`<text x="${Xr(ancho/2).toFixed(1)}" y="${yc.toFixed(1)}" font-size="10" fill="${cn}" text-anchor="middle" dominant-baseline="middle">${lower-i}</text>`;}
+  for(let i=0;i<lower-1;i++){const yc=Yr(ancho+(i+0.5)*huella);nums+=`<text x="${Xr(ancho/2).toFixed(1)}" y="${yc.toFixed(1)}" font-size="10" fill="${cn}" text-anchor="middle" dominant-baseline="middle">${lower-1-i}</text>`;}
   for(let i=0;i<upper;i++){const xc=Xr(d+(i+0.5)*huella);nums+=`<text x="${xc.toFixed(1)}" y="${Yr(ancho/2).toFixed(1)}" font-size="10" fill="${cn}" text-anchor="middle" dominant-baseline="middle">${lower+1+i}</text>`;}
   const exL=Xr(0), outL=exL<cx?-12:12, t1x=exL+outL;
   const exR=Xr(totX), outR=exR<cx?-12:12, ax=exR+outR;
@@ -560,7 +562,7 @@ function svgPlanta(o){
     <polygon points="${outline}" fill="#FAECE7" stroke="#DA6635" stroke-width="1.5"/>
     <polygon points="${desc}" fill="#DA6635" opacity="0.22"/>
     ${punta}${steps}${nums}
-    <text x="${Xr(d/2).toFixed(1)}" y="${Yr(ancho/2).toFixed(1)}" font-size="9" fill="#8a4a2c" text-anchor="middle" dominant-baseline="middle">${fmt(d)}</text>
+    <text x="${Xr(d/2).toFixed(1)}" y="${Yr(ancho/2).toFixed(1)}" font-size="9" fill="#8a4a2c" text-anchor="middle" dominant-baseline="middle">${lower} · ${fmt(d)}</text>
     <line x1="${t1x.toFixed(1)}" y1="${Yr(0).toFixed(1)}" x2="${t1x.toFixed(1)}" y2="${Yr(totY).toFixed(1)}" stroke="${dim}"/>
     <text x="${t1tx.toFixed(1)}" y="${((Yr(0)+Yr(totY))/2).toFixed(1)}" font-size="13" fill="${txt}" text-anchor="${t1a}" dominant-baseline="middle">${fmt(totY)}</text>
     <line x1="${Xr(0).toFixed(1)}" y1="${t2y.toFixed(1)}" x2="${Xr(totX).toFixed(1)}" y2="${t2y.toFixed(1)}" stroke="${dim}"/>
