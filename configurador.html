@@ -528,6 +528,7 @@ gtag('config', 'G-XXXXXXXXXX');
         <option value="48">48" (1.22 m)</option>
       </select>
       <select id="selViga">
+        <option value="SEL-0360">48" × 3"</option>
         <option value="SEL-0362">96" × 3"</option>
         <option value="SEL-0364" selected>96" × 4"</option>
         <option value="SEL-0352">108" × 5.5"</option>
@@ -780,7 +781,7 @@ const CAB = {alto:1.41, ancho:1.00, fondo:0.46, pilar:'141', anchoCm:100};
 // 9 nov 2026: botas, protectores, mallas, sujeciones y topes de tarima pasaron a sistema
 // ACCESORIOS con SKU ACC- (en ISA-OS y en la nube el mismo dia). Por eso cargarPrecios
 // tambien baja ACCESORIOS: sin eso esas piezas se quedan sin precio.
-const CFG_VERSION = '2026.11.12.04';
+const CFG_VERSION = '2026.12.05.01';
 // Se pinta aqui mismo, no en el init: asi el sello sale aunque algo mas truene
 // despues, que es justo cuando mas se necesita saber que version se esta viendo.
 try{ var _cfgVerEl = document.getElementById('cfgVer'); if(_cfgVerEl) _cfgVerEl.textContent = 'v' + CFG_VERSION; }catch(e){}
@@ -893,6 +894,9 @@ const EXT_SEPARADORES_POR_MARCO = 3; // a 15 %, 50 % y 90 % de la altura, como l
 function _extIn(l){ const v = parseFloat(l && l.extIn); return (l && l.extOn && v > 0) ? v : 0; }
 
 const VIGAS_INFO = {
+  // 48"x3": claro corto, la mitad de un 96" (1 rejilla, 1 tarima). Capacidad: se deja la
+  // del 96"x3" (conservadora) hasta tener el dato del fabricante. (Isaac, 5 dic 2026)
+  'SEL-0360': {largoIn:48,  altIn:3.0,  capKg:910,  capLb:2008},
   'SEL-0362': {largoIn:96,  altIn:3.0,  capKg:910,  capLb:2008},
   'SEL-0364': {largoIn:96,  altIn:4.0,  capKg:2040, capLb:4062},
   'SEL-0352': {largoIn:108, altIn:5.5,  capKg:3260, capLb:7186},
@@ -1178,11 +1182,11 @@ const REJILLAS_SEL = {
   42: { 46:'SEL-0275', 52:'SEL-0276' },
   48: { 46:'SEL-0277', 52:'SEL-0279' }
 };
-const REJILLA_ANCHO_POR_VIGA = { 96:46, 108:52, 144:46 };
-const REJILLAS_POR_VIGA_SEL = { 96:2, 108:2, 144:3 };
+const REJILLA_ANCHO_POR_VIGA = { 48:46, 96:46, 108:52, 144:46 };
+const REJILLAS_POR_VIGA_SEL = { 48:1, 96:2, 108:2, 144:3 };
 const SOPORTE_TRIPLAY_SEL = 'SEL-0322';
 const TRIPLAY_SEL = 'SEL-0338';
-const TRIPLAY_POR_VIGA_SEL = { 96:1, 108:1, 144:2 };
+const TRIPLAY_POR_VIGA_SEL = { 48:1, 96:1, 108:1, 144:2 };
 // Panel Beige Selectivo por fondo (in): pieza de fondoIn × 8"; cubre 8" de alto de viga
 const PANEL_BEIGE_SEL = { 18:'SEL-0433', 24:'SEL-0432', 36:'SEL-0440', 42:'SEL-0442', 48:'SEL-0441' };
 // TAM (Madera Picking) por largo(cm) × fondo(in)
@@ -4004,7 +4008,7 @@ function lcFlip(i){
 
 const SEL_ALTOS  = [[96,'96" (2.44 m)'],[144,'144" (3.66 m)'],[192,'192" (4.88 m)'],[240,'240" (6.10 m)'],[288,'288" (7.32 m)'],[312,'312" (7.92 m) · 26\''],[336,'336" (8.54 m)'],[360,'360" (9.14 m) · 30\'']];
 const SEL_FONDOS = [[24,'24" (0.61 m)'],[36,'36" (0.91 m)'],[42,'42" (1.07 m)'],[48,'48" (1.22 m)']];
-const SEL_VIGAS  = [['SEL-0362','96" × 3"'],['SEL-0364','96" × 4"'],['SEL-0352','108" × 5.5"'],['SEL-0355','144" × 3.5"'],['SEL-0451','144" × 4"'],['SEL-0358','144" × 6.25"']];
+const SEL_VIGAS  = [['SEL-0360','48" × 3"'],['SEL-0362','96" × 3"'],['SEL-0364','96" × 4"'],['SEL-0352','108" × 5.5"'],['SEL-0355','144" × 3.5"'],['SEL-0451','144" × 4"'],['SEL-0358','144" × 6.25"']];
 // La viga que mas se vende: 96" x 4". Arranca seleccionada (Isaac, 18 sep 2026).
 let lineasAlmacen = [{tipo:'sencilla', cuerpos:1, altoIn:192, fondoIn:42, vigaSku:'SEL-0364', niveles:3, abierta:true}];
 // ── BLOQUES (islas) DEL ALMACEN ──────────────────────────────────────────────
@@ -4687,7 +4691,8 @@ function _nivTotBom(l, cA, cB, esD){
 // Cuantas tarimas entran por claro segun el largo de la viga. Es la cuenta de
 // obra, no un calculo de holguras. (Isaac, 23 sep 2026)
 function _tarimasPorClaro(vigaIn){
-  return (Number(vigaIn) >= 144) ? 3 : 2;
+  const v = Number(vigaIn);
+  return (v >= 144) ? 3 : (v > 0 && v <= 48) ? 1 : 2;
 }
 // Posiciones de tarima de TODO el arreglo. Se apoya en _nivCargaSel, asi que ya
 // respeta niveles por modulo y los huecos viejos de tunel/escalera: cuenta solo
