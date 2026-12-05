@@ -783,7 +783,7 @@ const CAB = {alto:1.41, ancho:1.00, fondo:0.46, pilar:'141', anchoCm:100};
 // 9 nov 2026: botas, protectores, mallas, sujeciones y topes de tarima pasaron a sistema
 // ACCESORIOS con SKU ACC- (en ISA-OS y en la nube el mismo dia). Por eso cargarPrecios
 // tambien baja ACCESORIOS: sin eso esas piezas se quedan sin precio.
-const CFG_VERSION = '2026.12.05.04';
+const CFG_VERSION = '2026.12.05.05';
 // Se pinta aqui mismo, no en el init: asi el sello sale aunque algo mas truene
 // despues, que es justo cuando mas se necesita saber que version se esta viendo.
 try{ var _cfgVerEl = document.getElementById('cfgVer'); if(_cfgVerEl) _cfgVerEl.textContent = 'v' + CFG_VERSION; }catch(e){}
@@ -3112,7 +3112,13 @@ function dibujarPasarelaExterior(cfg, pasillosInfo, xInicio, matVigaLocal){
     // PS-3: entrada al arranque del tramo de arriba (nivel 1, 2...). Ahi va un
     // descanso pegado al corredor y el marco que cae enfrente pierde sus diagonales.
     const _ps3 = idModeloPasarela(cfg) === 'PS-3';
-    const _ps3Ent = (_ps3 && nNiveles >= 2) ? [zFrente - run - anchoEsc, zFrente - run] : null;
+    // Recorrida un modulo hacia adentro para que al subir llegues al ras del frente
+    // del rack, sin descanso salido (Isaac, 5 dic 2026): llegada en
+    // [zFrente-A, zFrente] (todos los niveles) y entrada al tramo de arriba en
+    // [zArr-A, zArr] (niveles 1..n-1).
+    const _ps3Lleg = _ps3 ? [zFrente - anchoEsc, zFrente] : null;
+    const _ps3Ent = (_ps3 && nNiveles >= 2) ? [zFrente - anchoEsc - run - anchoEsc, zFrente - anchoEsc - run] : null;
+    const _ps3Huecos = nv => !_ps3 ? [] : (nv < nNiveles && _ps3Ent ? [_ps3Lleg, _ps3Ent] : [_ps3Lleg]);
     // El corredor va POR FUERA del rack, así que su piso es continuo (la escalera ya no lo atraviesa)
     for(let nv=1; nv<=nNiveles; nv++){
       const yPas = yNivel * nv;
@@ -3128,10 +3134,10 @@ function dibujarPasarelaExterior(cfg, pasillosInfo, xInicio, matVigaLocal){
       // rack" (Isaac, 24 sep 2026). Lo probe corrido de punta a punta y quedaba
       // barandal metido enfrente de los modulos, que no es como se instala.
       // PS-3: el barandal se abre donde entra el descanso de la escalera
-      const _clarosNv = (_ps3Ent && nv < nNiveles) ? clarosCorredor.reduce((acc, [a, b]) => {
-        if(b <= _ps3Ent[0] || a >= _ps3Ent[1]) acc.push([a, b]);
-        else { if(_ps3Ent[0] - a > 0.05) acc.push([a, _ps3Ent[0]]); if(b - _ps3Ent[1] > 0.05) acc.push([_ps3Ent[1], b]); }
-        return acc; }, []) : clarosCorredor;
+      const _clarosNv = _ps3Huecos(nv).reduce((cl, h) => cl.reduce((acc, [a, b]) => {
+        if(b <= h[0] || a >= h[1]) acc.push([a, b]);
+        else { if(h[0] - a > 0.05) acc.push([a, h[0]]); if(b - h[1] > 0.05) acc.push([h[1], b]); }
+        return acc; }, []), clarosCorredor);
       _clarosNv.forEach(([zA, zB]) => {
         const largoC = zB - zA;
         BAR_TUBOS.forEach(dy => {
@@ -3158,9 +3164,10 @@ function dibujarPasarelaExterior(cfg, pasillosInfo, xInicio, matVigaLocal){
     const altoMarco = altoMarcoPasarela(cfg) * IN_TO_M;
     ejesFilas.forEach(f => {
       let _hue = null;
-      if(_ps3Ent && f.z + f.prof/2 > _ps3Ent[0] && f.z - f.prof/2 < _ps3Ent[1]){
-        _hue = [];
-        for(let nv = 1; nv < nNiveles; nv++) _hue.push([yNivel*nv - 0.05, yNivel*nv + ALTO_PASO_PASARELA]);
+      for(let nv = 1; nv <= nNiveles; nv++){
+        if(_ps3Huecos(nv).some(h => f.z + f.prof/2 > h[0] && f.z - f.prof/2 < h[1])){
+          (_hue = _hue || []).push([yNivel*nv - 0.05, yNivel*nv + ALTO_PASO_PASARELA]);
+        }
       }
       grupo.add(marcoPasarela3D(xCorExt, f.z, f.prof, altoMarco, 'z', matMarcoSel, _hue));
       // Viga de 48" del marco de la fila al marco del corredor, en cada nivel
@@ -3182,8 +3189,8 @@ function dibujarPasarelaExterior(cfg, pasillosInfo, xInicio, matVigaLocal){
       const A = anchoEsc;
       const xL = xCorExt + dir*A/2;                       // centro del carril de la escalera
       const xOut = xCorExt + dir*A;                       // orilla de afuera
-      const zArr = zFrente - run;                         // arranque de los tramos
-      const zDesc = zFrente + A;                          // borde exterior del descanso
+      const zLleg = zFrente - A;                          // donde acaban los tramos
+      const zArr = zLleg - run;                           // arranque de los tramos
       const pie3 = (x, z, h) => {
         const L3 = 3 * IN_TO_M;
         const pt = box(L3, h, L3, matMarcoSel); pt.position.set(x, h/2, z); grupo.add(pt);
@@ -3200,6 +3207,14 @@ function dibujarPasarelaExterior(cfg, pasillosInfo, xInicio, matVigaLocal){
           const po = box(0.04, BAR_ALTO_POSTE, 0.04, matMarcoSel); po.position.set(x, yP + BAR_ALTO_POSTE/2, z); grupo.add(po);
         });
       };
+      const descanso = (z0, yPas) => {
+        const de = box(A, grosorPiso, A, matPisoPas);
+        de.position.set(xL, yPas, z0 + A/2); grupo.add(de);
+        [z0 + 0.05, z0 + A - 0.05].forEach(zV => {
+          const vg = box(A, 0.10, 0.065, matVigaLocal);
+          vg.position.set(xL, yPas - grosorPiso/2 - 0.05, zV); grupo.add(vg);
+        });
+      };
       // Tramos uno encima del otro: local +X (sube) -> mundo +Z (hacia el frente)
       for(let nv = 0; nv < nNiveles; nv++){
         const t = tramoEscalera();
@@ -3209,34 +3224,21 @@ function dibujarPasarelaExterior(cfg, pasillosInfo, xInicio, matVigaLocal){
       }
       for(let nv = 1; nv <= nNiveles; nv++){
         const yPas = yNivel*nv;
-        // Descanso de llegada en la esquina de enfrente: corredor + carril
-        const dx = Math.abs(xOut - xCorInt);
-        const des = box(dx, grosorPiso, A, matPisoPas);
-        des.position.set((xCorInt + xOut)/2, yPas, zFrente + A/2); grupo.add(des);
-        [zFrente + 0.05, zDesc - 0.05].forEach(zV => {
-          const vg = box(dx, 0.10, 0.065, matVigaLocal);
-          vg.position.set((xCorInt + xOut)/2, yPas - grosorPiso/2 - 0.05, zV); grupo.add(vg);
-        });
-        barra(xCorInt, zDesc, xOut, zDesc, yPas);         // frente
-        barra(xCorInt, zFrente, xCorInt, zDesc, yPas);    // costado del lado del rack
-        barra(xOut, zFrente, xOut, zDesc, yPas);          // costado de afuera
+        // Llegada: descanso al ras del frente del rack, pegado al corredor
+        descanso(zLleg, yPas);
+        barra(xOut, zLleg, xOut, zFrente, yPas);          // costado de afuera
+        barra(xCorInt, zFrente, xOut, zFrente, yPas);     // frente: corredor + descanso
         if(nv < nNiveles){
-          // Entrada al tramo de arriba: UN descanso pegado al corredor, en el
-          // arranque del tramo; el marco de enfrente va sin diagonales ahi.
+          // Entrada al tramo de arriba: UN descanso pegado al corredor; el marco de
+          // enfrente va sin diagonales o el barandal se abre, segun caiga.
           const zE0 = zArr - A;
-          const de = box(A, grosorPiso, A, matPisoPas);
-          de.position.set(xL, yPas, zArr - A/2); grupo.add(de);
-          [zE0 + 0.05, zArr - 0.05].forEach(zV => {
-            const vg = box(A, 0.10, 0.065, matVigaLocal);
-            vg.position.set(xL, yPas - grosorPiso/2 - 0.05, zV); grupo.add(vg);
-          });
+          descanso(zE0, yPas);
           barra(xOut, zE0, xOut, zArr, yPas);             // costado de afuera
           barra(xCorExt, zE0, xOut, zE0, yPas);           // fondo
         }
       }
       // Postes de 3"x3" en las esquinas de afuera
-      pie3(xOut, zDesc, yNivel*nNiveles);
-      pie3(xCorInt, zDesc, yNivel*nNiveles);
+      pie3(xOut, zFrente, yNivel*nNiveles);
       if(nNiveles >= 2) pie3(xOut, zArr - A, yNivel*(nNiveles - 1));
     }
     // ── ESCALERA: al FRENTE del rack, en línea, fuera del perímetro ──
