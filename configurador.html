@@ -781,7 +781,7 @@ const CAB = {alto:1.41, ancho:1.00, fondo:0.46, pilar:'141', anchoCm:100};
 // 9 nov 2026: botas, protectores, mallas, sujeciones y topes de tarima pasaron a sistema
 // ACCESORIOS con SKU ACC- (en ISA-OS y en la nube el mismo dia). Por eso cargarPrecios
 // tambien baja ACCESORIOS: sin eso esas piezas se quedan sin precio.
-const CFG_VERSION = '2026.12.05.01';
+const CFG_VERSION = '2026.12.05.02';
 // Se pinta aqui mismo, no en el init: asi el sello sale aunque algo mas truene
 // despues, que es justo cuando mas se necesita saber que version se esta viendo.
 try{ var _cfgVerEl = document.getElementById('cfgVer'); if(_cfgVerEl) _cfgVerEl.textContent = 'v' + CFG_VERSION; }catch(e){}
@@ -2946,6 +2946,9 @@ const PASARELA_VIGA_48 = 'SEL-0360';   // VIGA DE CARGA 48"x3" — pasillo peato
 // con racks de viga 96". Solo la viga del lado del pasillo cambia; la de enfrente
 // del mismo cuerpo sigue siendo la 3" normal.
 const VIGA_PASARELA_LADO = 'SEL-0454';   // VIGA DE CARGA 96"x4" Especial para pasarela
+// Por largo de la viga del rack. La de 48" (SEL-0455, 48"x4" especial) se agrego
+// cuando el configurador tuvo viga de 48" (Isaac, 5 dic 2026).
+const VIGA_PASARELA_LADO_POR_LARGO = {96:'SEL-0454', 48:'SEL-0455'};
 
 // ── Pasarela compartida (Picking y Selectivo): dibujo 3D ──
 function dibujarPasarelaExterior(cfg, pasillosInfo, xInicio, matVigaLocal){
@@ -4203,20 +4206,18 @@ function lineasSync(){
     if(chkPasS) chkPasS.checked = false;
     _pintarPasarela('sel');
   }
-  // Pasarela solo se fabrica con viga 96" (SEL-0454 96"x4" no existe en otros largos).
-  // Si alguna fila tiene 108"/144", bloqueamos el checkbox y desactivamos si estaba on.
+  // Pasarela solo se fabrica con viga 96" o 48" (SEL-0454 / SEL-0455; no hay de otros largos).
+  // Si alguna fila (o modulo) tiene 108"/144", bloqueamos el checkbox y desactivamos si estaba on.
   {
     const chkPasS = document.getElementById('selChkPasarela');
     if(chkPasS && lineasAlmacen.length > 1){
-      const vigasNoSonDe96 = lineasAlmacen.some(l => {
-        const vi = VIGAS_INFO[l.vigaSku];
-        return vi && vi.largoIn !== 96;
-      });
+      const _noPas = sk => { const vi = VIGAS_INFO[sk]; return !!(vi && !VIGA_PASARELA_LADO_POR_LARGO[vi.largoIn]); };
+      const vigasNoSonDe96 = lineasAlmacen.some(l => _noPas(l.vigaSku) || (l.vigaMod && Array.isArray(l.vigasSku) && l.vigasSku.some(_noPas)));
       const lblPas = chkPasS.closest('label');
       if(vigasNoSonDe96){
         if(chkPasS.checked){ chkPasS.checked = false; _pintarPasarela('sel'); }
         chkPasS.disabled = true;
-        if(lblPas){ lblPas.style.opacity = '0.5'; lblPas.title = 'Las pasarelas solo se fabrican con viga de 96". Cambia las vigas de 108"/144" para poder activarla.'; }
+        if(lblPas){ lblPas.style.opacity = '0.5'; lblPas.title = 'Las pasarelas solo se fabrican con viga de 96" o 48". Cambia las vigas de 108"/144" para poder activarla.'; }
       } else {
         chkPasS.disabled = false;
         if(lblPas){ lblPas.style.opacity = ''; lblPas.title = ''; }
@@ -8929,7 +8930,7 @@ function calcularBomSelectivo(){
     const _filasB = _filasDeBloque(cfg.lineas, _bloqueDe(l));
     const _iEnB = _filasB.indexOf(l);
     const _bPas = _bloqueLlevaPasarela((bloquesAlmacen || [])[_bloqueDe(l)]);
-    if(cfg.pasarela && cfg.pasarela.on && _bPas && _filasB.length > 1 && l.vigaIn === 96){
+    if(cfg.pasarela && cfg.pasarela.on && _bPas && _filasB.length > 1 && VIGA_PASARELA_LADO_POR_LARGO[l.vigaIn]){
       const nNivP = cfg.pasarela.niveles || 1;
       const esFilaPrim = _iEnB === 0;
       const esFilaUlt = _iEnB === _filasB.length - 1;
@@ -8950,7 +8951,7 @@ function calcularBomSelectivo(){
     const vigasNormales = _vxN * nivCarga - vigasPasarelaEspecial;
     if(_pv) Object.keys(_pv).forEach(function(sk){ add(sk, _vxN * _pv[sk]); });
     else if(vigasNormales > 0) add(l.vigaSku, vigasNormales);
-    if(vigasPasarelaEspecial > 0) add(VIGA_PASARELA_LADO, vigasPasarelaEspecial);
+    if(vigasPasarelaEspecial > 0) add(VIGA_PASARELA_LADO_POR_LARGO[l.vigaIn] || VIGA_PASARELA_LADO, vigasPasarelaEspecial);
     add(ANCLA_STD_SEL, 4 * nMarcos);
     // Marco extendido: poste suelto + pie + 2 anclas + separadores, por marco
     const _ext = _extIn(l);
