@@ -783,7 +783,7 @@ const CAB = {alto:1.41, ancho:1.00, fondo:0.46, pilar:'141', anchoCm:100};
 // 9 nov 2026: botas, protectores, mallas, sujeciones y topes de tarima pasaron a sistema
 // ACCESORIOS con SKU ACC- (en ISA-OS y en la nube el mismo dia). Por eso cargarPrecios
 // tambien baja ACCESORIOS: sin eso esas piezas se quedan sin precio.
-const CFG_VERSION = '2026.12.05.03';
+const CFG_VERSION = '2026.12.05.04';
 // Se pinta aqui mismo, no en el init: asi el sello sale aunque algo mas truene
 // despues, que es justo cuando mas se necesita saber que version se esta viendo.
 try{ var _cfgVerEl = document.getElementById('cfgVer'); if(_cfgVerEl) _cfgVerEl.textContent = 'v' + CFG_VERSION; }catch(e){}
@@ -2348,8 +2348,8 @@ const MODELOS_PASARELA = {
   },
   // Las mismas escaleras de la PS-1, pero pegadas a los marcos del CORREDOR (por
   // fuera) y subiendo paralelas a el hacia el frente: "asi pero de frente"
-  // (Isaac, 5 dic 2026). No cruza ningun modulo del rack: el arranque del 2o tramo
-  // se alcanza por un pasillo de acceso por fuera, junto a la escalera.
+  // (Isaac, 5 dic 2026). No cruza ningun modulo del rack: al arranque del 2o tramo
+  // se entra por UN descanso pegado al corredor, quitando las diagonales del marco.
   'PS-3': {
     nombre: 'Escaleras frontales',
     desc:   'Corredor por fuera y escaleras pegadas a sus marcos, de frente al corredor.',
@@ -2897,7 +2897,7 @@ function skuMarcoPasarela(cfg){
 }
 // Dibuja un marco IGUAL a los del rack: mismos postes, placa de pie,
 // 2 travesaños y celosía en zigzag cada 2 ft. Los postes se separan en Z.
-function marcoPasarela3D(xCen, zCen, fondoM, alto, eje, mat){
+function marcoPasarela3D(xCen, zCen, fondoM, alto, eje, mat, huecos){
   const g = new THREE.Group();
   const _pic = _pasEsPicking();
   if(_pic && typeof matMarcoPic !== 'undefined') mat = matMarcoPic;   // mismo verde/poste que el picking
@@ -2928,6 +2928,9 @@ function marcoPasarela3D(xCen, zCen, fondoM, alto, eje, mat){
     const dir = (i%2===0) ? 1 : -1;
     const zA = dir>0 ? zFront : zBack;
     const zB = dir>0 ? zBack : zFront;
+    // Huecos de paso [y0, y1]: ahi se quitan las diagonales para poder entrar
+    // (PS-3, entrada al tramo de arriba; Isaac, 5 dic 2026).
+    if(Array.isArray(huecos) && huecos.some(h => yB > h[0] && yA < h[1])) continue;
     const dy = yB - yA, dz = zB - zA;
     const len = Math.sqrt(dy*dy + dz*dz);
     const d = box(0.022, len, 0.022, mat);
@@ -3106,6 +3109,10 @@ function dibujarPasarelaExterior(cfg, pasillosInfo, xInicio, matVigaLocal){
       if(zTope - zFondo > 0.05) clarosCorredor.push([zFondo, zTope]);
     }
 
+    // PS-3: entrada al arranque del tramo de arriba (nivel 1, 2...). Ahi va un
+    // descanso pegado al corredor y el marco que cae enfrente pierde sus diagonales.
+    const _ps3 = idModeloPasarela(cfg) === 'PS-3';
+    const _ps3Ent = (_ps3 && nNiveles >= 2) ? [zFrente - run - anchoEsc, zFrente - run] : null;
     // El corredor va POR FUERA del rack, así que su piso es continuo (la escalera ya no lo atraviesa)
     for(let nv=1; nv<=nNiveles; nv++){
       const yPas = yNivel * nv;
@@ -3120,7 +3127,12 @@ function dibujarPasarelaExterior(cfg, pasillosInfo, xInicio, matVigaLocal){
       // cierra su propio tramo. "El barandal solo va entre rack, 1 al 2, no en el
       // rack" (Isaac, 24 sep 2026). Lo probe corrido de punta a punta y quedaba
       // barandal metido enfrente de los modulos, que no es como se instala.
-      clarosCorredor.forEach(([zA, zB]) => {
+      // PS-3: el barandal se abre donde entra el descanso de la escalera
+      const _clarosNv = (_ps3Ent && nv < nNiveles) ? clarosCorredor.reduce((acc, [a, b]) => {
+        if(b <= _ps3Ent[0] || a >= _ps3Ent[1]) acc.push([a, b]);
+        else { if(_ps3Ent[0] - a > 0.05) acc.push([a, _ps3Ent[0]]); if(b - _ps3Ent[1] > 0.05) acc.push([_ps3Ent[1], b]); }
+        return acc; }, []) : clarosCorredor;
+      _clarosNv.forEach(([zA, zB]) => {
         const largoC = zB - zA;
         BAR_TUBOS.forEach(dy => {
           const tubo = box(0.03, 0.03, largoC, matBarandalTubo);
@@ -3145,7 +3157,12 @@ function dibujarPasarelaExterior(cfg, pasillosInfo, xInicio, matVigaLocal){
     // amarra el marco grande de la fila con el marco chico del corredor.
     const altoMarco = altoMarcoPasarela(cfg) * IN_TO_M;
     ejesFilas.forEach(f => {
-      grupo.add(marcoPasarela3D(xCorExt, f.z, f.prof, altoMarco, 'z', matMarcoSel));
+      let _hue = null;
+      if(_ps3Ent && f.z + f.prof/2 > _ps3Ent[0] && f.z - f.prof/2 < _ps3Ent[1]){
+        _hue = [];
+        for(let nv = 1; nv < nNiveles; nv++) _hue.push([yNivel*nv - 0.05, yNivel*nv + ALTO_PASO_PASARELA]);
+      }
+      grupo.add(marcoPasarela3D(xCorExt, f.z, f.prof, altoMarco, 'z', matMarcoSel, _hue));
       // Viga de 48" del marco de la fila al marco del corredor, en cada nivel
       for(let nv=1; nv<=nNiveles; nv++){
         [f.z - f.prof/2, f.z + f.prof/2].forEach(zV => {
@@ -3158,13 +3175,13 @@ function dibujarPasarelaExterior(cfg, pasillosInfo, xInicio, matVigaLocal){
 
     if(idModeloPasarela(cfg) === 'PS-3'){ _escalerasFrontalesPS3(); return; }
     // PS-3: escaleras pegadas a los marcos del corredor, por fuera, subiendo hacia
-    // el frente. Carril 1 = escalera (tramos uno encima del otro, como PS-1);
-    // carril 2 = pasillo de acceso al arranque del tramo de arriba. Descanso en la
-    // esquina de enfrente, que prolonga el corredor y los carriles.
+    // el frente, los tramos uno encima del otro (como PS-1). Descanso de llegada en
+    // la esquina de enfrente. "Para entrar solo ponemos un descanso y quitamos las
+    // diagonales" (Isaac, 5 dic 2026): sin pasillos de acceso por fuera.
     function _escalerasFrontalesPS3(){
       const A = anchoEsc;
-      const lanes = nNiveles >= 2 ? 2 : 1;
-      const xL = k => xCorExt + dir*(k + 0.5)*A;         // centro del carril k (0, 1)
+      const xL = xCorExt + dir*A/2;                       // centro del carril de la escalera
+      const xOut = xCorExt + dir*A;                       // orilla de afuera
       const zArr = zFrente - run;                         // arranque de los tramos
       const zDesc = zFrente + A;                          // borde exterior del descanso
       const pie3 = (x, z, h) => {
@@ -3183,18 +3200,16 @@ function dibujarPasarelaExterior(cfg, pasillosInfo, xInicio, matVigaLocal){
           const po = box(0.04, BAR_ALTO_POSTE, 0.04, matMarcoSel); po.position.set(x, yP + BAR_ALTO_POSTE/2, z); grupo.add(po);
         });
       };
-      // Tramos: local +X (sube) -> mundo +Z (hacia el frente)
+      // Tramos uno encima del otro: local +X (sube) -> mundo +Z (hacia el frente)
       for(let nv = 0; nv < nNiveles; nv++){
         const t = tramoEscalera();
         t.rotation.y = -Math.PI/2;
-        t.position.set(xL(0), yNivel*nv, zArr);
+        t.position.set(xL, yNivel*nv, zArr);
         grupo.add(t);
       }
       for(let nv = 1; nv <= nNiveles; nv++){
         const yPas = yNivel*nv;
-        const nL = nv < nNiveles ? lanes : 1;             // arriba ya no hace falta el acceso
-        const xOut = xCorExt + dir*nL*A;
-        // Descanso de la esquina: corredor + carriles
+        // Descanso de llegada en la esquina de enfrente: corredor + carril
         const dx = Math.abs(xOut - xCorInt);
         const des = box(dx, grosorPiso, A, matPisoPas);
         des.position.set((xCorInt + xOut)/2, yPas, zFrente + A/2); grupo.add(des);
@@ -3202,36 +3217,27 @@ function dibujarPasarelaExterior(cfg, pasillosInfo, xInicio, matVigaLocal){
           const vg = box(dx, 0.10, 0.065, matVigaLocal);
           vg.position.set((xCorInt + xOut)/2, yPas - grosorPiso/2 - 0.05, zV); grupo.add(vg);
         });
-        barra(xCorInt, zDesc, xOut, zDesc, yPas);         // frente del descanso
+        barra(xCorInt, zDesc, xOut, zDesc, yPas);         // frente
         barra(xCorInt, zFrente, xCorInt, zDesc, yPas);    // costado del lado del rack
         barra(xOut, zFrente, xOut, zDesc, yPas);          // costado de afuera
         if(nv < nNiveles){
-          // Pasillo de acceso (carril 2) hasta el arranque del tramo de arriba, mas
-          // el pedazo del carril 1 donde arranca ese tramo.
-          const zA0 = zArr - A;
-          const p2 = box(A, grosorPiso, zFrente - zA0, matPisoPas);
-          p2.position.set(xL(1), yPas, (zA0 + zFrente)/2); grupo.add(p2);
-          const p1 = box(A, grosorPiso, A, matPisoPas);
-          p1.position.set(xL(0), yPas, zArr - A/2); grupo.add(p1);
-          [zA0 + 0.05, zFrente - 0.05].forEach(zV => {
-            const vg = box(2*A, 0.10, 0.065, matVigaLocal);
-            vg.position.set(xCorExt + dir*A, yPas - grosorPiso/2 - 0.05, zV); grupo.add(vg);
+          // Entrada al tramo de arriba: UN descanso pegado al corredor, en el
+          // arranque del tramo; el marco de enfrente va sin diagonales ahi.
+          const zE0 = zArr - A;
+          const de = box(A, grosorPiso, A, matPisoPas);
+          de.position.set(xL, yPas, zArr - A/2); grupo.add(de);
+          [zE0 + 0.05, zArr - 0.05].forEach(zV => {
+            const vg = box(A, 0.10, 0.065, matVigaLocal);
+            vg.position.set(xL, yPas - grosorPiso/2 - 0.05, zV); grupo.add(vg);
           });
-          const xO = xCorExt + dir*2*A;
-          barra(xO, zA0, xO, zFrente, yPas);              // costado de afuera del acceso
-          barra(xCorExt, zA0, xO, zA0, yPas);             // fondo del acceso
+          barra(xOut, zE0, xOut, zArr, yPas);             // costado de afuera
+          barra(xCorExt, zE0, xOut, zE0, yPas);           // fondo
         }
       }
       // Postes de 3"x3" en las esquinas de afuera
-      const altoP = yNivel*nNiveles;
-      pie3(xCorExt + dir*A, zDesc, altoP);
-      pie3(xCorInt, zDesc, altoP);
-      if(lanes === 2){
-        const hAcc = yNivel*(nNiveles - 1);
-        pie3(xCorExt + dir*2*A, zDesc, hAcc);
-        pie3(xCorExt + dir*2*A, zArr - A, hAcc);
-        pie3(xCorExt + dir*A, zArr - A, hAcc);
-      }
+      pie3(xOut, zDesc, yNivel*nNiveles);
+      pie3(xCorInt, zDesc, yNivel*nNiveles);
+      if(nNiveles >= 2) pie3(xOut, zArr - A, yNivel*(nNiveles - 1));
     }
     // ── ESCALERA: al FRENTE del rack, en línea, fuera del perímetro ──
     // Sube paralela a la cara del rack y desemboca en un RELLANO continuo con el corredor.
