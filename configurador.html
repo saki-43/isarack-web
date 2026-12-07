@@ -783,7 +783,7 @@ const CAB = {alto:1.41, ancho:1.00, fondo:0.46, pilar:'141', anchoCm:100};
 // 9 nov 2026: botas, protectores, mallas, sujeciones y topes de tarima pasaron a sistema
 // ACCESORIOS con SKU ACC- (en ISA-OS y en la nube el mismo dia). Por eso cargarPrecios
 // tambien baja ACCESORIOS: sin eso esas piezas se quedan sin precio.
-const CFG_VERSION = '2026.12.07.01';
+const CFG_VERSION = '2026.12.07.02';
 // Se pinta aqui mismo, no en el init: asi el sello sale aunque algo mas truene
 // despues, que es justo cuando mas se necesita saber que version se esta viendo.
 try{ var _cfgVerEl = document.getElementById('cfgVer'); if(_cfgVerEl) _cfgVerEl.textContent = 'v' + CFG_VERSION; }catch(e){}
@@ -2579,9 +2579,13 @@ function dibujarTramoEscaleraPS2(g, xBase, zBase, yBase, subeH, anchoEsc, matVig
   sentido = sentido || 1;
   const nEsc = Math.max(8, Math.round(subeH / 0.20));
   const huella = 0.25, run = (nEsc - 1) * huella;   // El ULTIMO peralte llega al piso de la pasarela: ahi no va huella (Isaac, 7 dic 2026).
-  const H = 0.24, Hx = H * run / subeH;
+  // Monten por el costado de los escalones: canto de arriba sobre la linea de puntas
+  // (igual que tramoEscalera de PS-1/PS-3; Isaac, 7 dic 2026).
+  const SOBRE = 0.04, x0M = -huella, pend = subeH / (run - x0M), H = 0.30;
+  const yTop = x => (x - x0M) * pend + SOBRE;
+  const xPiso = x0M - SOBRE/pend, xBajo = xPiso + H/pend;
   const sh = new THREE.Shape();
-  sh.moveTo(0,0); sh.lineTo(run, subeH); sh.lineTo(run, subeH - H); sh.lineTo(Hx, 0); sh.closePath();
+  sh.moveTo(xPiso,0); sh.lineTo(run, subeH + SOBRE); sh.lineTo(run, subeH + SOBRE - H); sh.lineTo(xBajo, 0); sh.closePath();
   [-anchoEsc/2, anchoEsc/2].forEach(zL => {
     const geo = new THREE.ExtrudeGeometry(sh, {depth:0.045, bevelEnabled:false});
     geo.translate(0,0,-0.0225);
@@ -2596,14 +2600,14 @@ function dibujarTramoEscaleraPS2(g, xBase, zBase, yBase, subeH, anchoEsc, matVig
     g.add(esc);
   }
   // ── BARANDALES / PASAMANOS (mismo estilo que la escalera exterior PS-1) ──
-  const angulo = Math.atan2(subeH, run);
-  const largoDiag = Math.sqrt(run*run + subeH*subeH);
+  const angulo = Math.atan2(subeH, run - x0M);
+  const largoDiag = Math.hypot(run - x0M, subeH);
   const hBar = 0.90;
   [-anchoEsc/2, anchoEsc/2].forEach(zL => {
     // 4 postes verticales repartidos a lo largo del tramo
     for(let kk = 0; kk <= 3; kk++){
       const xOff = huella*0.5 + (run - huella)*(kk/3);
-      const yP = (subeH/run) * xOff;
+      const yP = yTop(xOff);
       const poste = box(0.035, hBar, 0.035, matRejillaBarra);
       poste.position.set(xBase + sentido*xOff, yBase + yP + hBar/2, zBase + zL);
       g.add(poste);
@@ -2612,7 +2616,7 @@ function dibujarTramoEscaleraPS2(g, xBase, zBase, yBase, subeH, anchoEsc, matVig
     [hBar, hBar*0.55].forEach(hT => {
       const tubo = box(largoDiag, 0.032, 0.032, matRejillaBarra);
       tubo.rotation.z = sentido >= 0 ? angulo : -angulo;
-      tubo.position.set(xBase + sentido*(run/2), yBase + subeH/2 + hT, zBase + zL);
+      tubo.position.set(xBase + sentido*((run + x0M)/2), yBase + yTop((run + x0M)/2) + hT, zBase + zL);
       g.add(tubo);
     });
   });
@@ -3036,18 +3040,25 @@ function dibujarPasarelaExterior(cfg, pasillosInfo, xInicio, matVigaLocal){
         esc.position.set((s-0.5)*huella, s*rise - 0.015, 0);
         g.add(esc);
       }
-      const angulo = Math.atan2(yNivel, run);
-      const largoDiag = Math.sqrt(run*run + yNivel*yNivel);
-      // Larguero con sus cortes: horizontal abajo para que asiente en el piso
-      // y vertical arriba, en vez de un perfil rotado con las puntas salidas.
+      // El MONTEN va por el COSTADO de los escalones: su canto de arriba sigue la
+      // linea de las puntas de las huellas (desde el piso, una huella antes del
+      // primer peralte) y los escalones quedan dentro de su peralte. Antes iba de
+      // (0,0) a (run, yNivel) y quedaba un peralte por debajo (Isaac, 7 dic 2026).
+      const SOBRE = 0.04;                     // el canto sobresale un poco de la punta
+      const x0M = -huella;                    // la linea de puntas toca el piso aqui
+      const pend = yNivel / (run - x0M);
+      const yTop = x => (x - x0M) * pend + SOBRE;
+      const angulo = Math.atan2(yNivel, run - x0M);
+      const largoDiag = Math.hypot(run - x0M, yNivel);
       function largueroEscalera(){
-        const H = 0.24;                       // peralte del larguero medido en vertical
-        const Hx = H * run / yNivel;          // avance hasta que el canto inferior toca el piso
+        const H = 0.30;                       // peralte del larguero medido en vertical
+        const xPiso = x0M - SOBRE/pend;       // canto de arriba en el piso
+        const xBajo = xPiso + H/pend;         // canto de abajo en el piso
         const sh = new THREE.Shape();
-        sh.moveTo(0, 0);
-        sh.lineTo(run, yNivel);
-        sh.lineTo(run, yNivel - H);
-        sh.lineTo(Hx, 0);
+        sh.moveTo(xPiso, 0);
+        sh.lineTo(run, yNivel + SOBRE);
+        sh.lineTo(run, yNivel + SOBRE - H);
+        sh.lineTo(xBajo, 0);
         sh.closePath();
         const geo = new THREE.ExtrudeGeometry(sh, {depth: 0.045, bevelEnabled: false});
         geo.translate(0, 0, -0.0225);
@@ -3060,7 +3071,7 @@ function dibujarPasarelaExterior(cfg, pasillosInfo, xInicio, matVigaLocal){
         const hBar = 0.90;
         for(let kk=0; kk<=3; kk++){
           const xP = huella*0.5 + (run - huella)*(kk/3);
-          const yP = (yNivel/run)*xP;
+          const yP = yTop(xP);
           const poste = box(0.035, hBar, 0.035, matRejillaBarra);
           poste.position.set(xP, yP + hBar/2, zL);
           g.add(poste);
@@ -3068,7 +3079,7 @@ function dibujarPasarelaExterior(cfg, pasillosInfo, xInicio, matVigaLocal){
         [hBar, hBar*0.55].forEach(hT => {
           const tubo = box(largoDiag, 0.032, 0.032, matRejillaBarra);
           tubo.rotation.z = angulo;
-          tubo.position.set(run/2, yNivel/2 + hT, zL);
+          tubo.position.set((run + x0M)/2, yTop((run + x0M)/2) + hT, zL);
           g.add(tubo);
         });
       });
