@@ -380,6 +380,7 @@ gtag('config', 'G-XXXXXXXXXX');
               <option value="PS-1" selected>PS-1 · Escaleras exteriores</option>
               <option value="PS-2">PS-2 · Escaleras internas</option>
               <option value="PS-3">PS-3 · Escaleras frontales</option>
+              <option value="PS-4">PS-4 · Escaleras a mano</option>
             </select>
           </div>
           <div><div class="pasLbl">Altura</div>
@@ -394,6 +395,7 @@ gtag('config', 'G-XXXXXXXXXX');
               <option value="no">Sin escalera</option>
             </select>
           </div>
+          <div id="picEscManoBox" class="escManoBox" style="display:none"></div>
           <div><div class="pasLbl">Viga cruce de pasillos (el corredor siempre lleva 48")</div>
             <select id="picPasarelaViga" style="width:100%">
               <option value="100" selected>1 m (estándar)</option>
@@ -467,6 +469,7 @@ gtag('config', 'G-XXXXXXXXXX');
               <option value="PS-1" selected>PS-1 · Escaleras exteriores</option>
               <option value="PS-2">PS-2 · Escaleras internas</option>
               <option value="PS-3">PS-3 · Escaleras frontales</option>
+              <option value="PS-4">PS-4 · Escaleras a mano</option>
             </select>
           </div>
           <div><div class="pasLbl">Altura</div>
@@ -481,6 +484,7 @@ gtag('config', 'G-XXXXXXXXXX');
               <option value="no">Sin escalera</option>
             </select>
           </div>
+          <div id="selEscManoBox" class="escManoBox" style="display:none"></div>
           <div><div class="pasLbl">Viga cruce de pasillos (el corredor siempre lleva 48")</div>
             <select id="selPasarelaViga" style="width:100%">
               <option value="100" selected>1 m (estándar)</option>
@@ -783,7 +787,7 @@ const CAB = {alto:1.41, ancho:1.00, fondo:0.46, pilar:'141', anchoCm:100};
 // 9 nov 2026: botas, protectores, mallas, sujeciones y topes de tarima pasaron a sistema
 // ACCESORIOS con SKU ACC- (en ISA-OS y en la nube el mismo dia). Por eso cargarPrecios
 // tambien baja ACCESORIOS: sin eso esas piezas se quedan sin precio.
-const CFG_VERSION = '2026.12.07.04';
+const CFG_VERSION = '2026.12.07.05';
 // Se pinta aqui mismo, no en el init: asi el sello sale aunque algo mas truene
 // despues, que es justo cuando mas se necesita saber que version se esta viendo.
 try{ var _cfgVerEl = document.getElementById('cfgVer'); if(_cfgVerEl) _cfgVerEl.textContent = 'v' + CFG_VERSION; }catch(e){}
@@ -2355,6 +2359,14 @@ const MODELOS_PASARELA = {
     desc:   'Corredor por fuera y escaleras pegadas a sus marcos, de frente al corredor.',
     dibujar: (cfg, pasillosInfo, xInicio, matViga) => dibujarPasarelaExterior(cfg, pasillosInfo, xInicio, matViga),
     despejaModulo: false
+  },
+  // Escaleras donde las pongas: se arrastran en la vista en planta y llegan al
+  // corredor o a la punta de un pasillo (Isaac, 7 dic 2026). Ver _escMano*.
+  'PS-4': {
+    nombre: 'Escaleras a mano',
+    desc:   'Corredor por fuera (o sin corredor) y escaleras colocadas a mano en la planta.',
+    dibujar: (cfg, pasillosInfo, xInicio, matViga) => dibujarPasarelaExterior(cfg, pasillosInfo, xInicio, matViga),
+    despejaModulo: false
   }
 };
 const MODELO_PASARELA_DEF = 'PS-1';
@@ -2972,6 +2984,158 @@ const VIGA_PASARELA_LADO = 'SEL-0454';   // VIGA DE CARGA 96"x4" Especial para p
 const VIGA_PASARELA_LADO_POR_LARGO = {96:'SEL-0454', 48:'SEL-0455'};
 
 // ── Pasarela compartida (Picking y Selectivo): dibujo 3D ──
+// ══ PS-4 · ESCALERAS A MANO (Isaac, 7 dic 2026) ═════════════════════════════
+// Cada bloque guarda b.esc = [{x, z, tipo:'recta'|'L', lado:±1, nivel}]: el punto
+// donde la escalera ENTREGA al piso de la pasarela, en coordenadas del bloque. Al
+// armar se pega a la orilla mas cercana de un piso (corredor o punta de pasillo) y
+// ahi se abre el barandal o se quitan las diagonales del marco. Mismas reglas de
+// escalera que todas: n peraltes y n-1 huellas, monten por el costado cortado a 90
+// grados, barandal por fuera que remata en poste, descansos con 4 postes.
+const ESC_MANO_A = 1.18, ESC_MANO_HUELLA = 0.25;
+let _escManoColocar = false, _escDrag = null;
+function _escManoBloques(sis){ return sis === 'picking' ? bloquesPicking : bloquesAlmacen; }
+// Orillas de piso por donde se puede llegar, en coordenadas del bloque.
+// ax 'x' = linea x=fijo que corre en z de a a b; ax 'z' = linea z=fijo que corre en x.
+// n = hacia adentro del piso.
+function _escManoOrillas(g){
+  const E = [];
+  if(g.corredor){
+    const c = g.corredor;
+    E.push({ax:'x', fijo:c.xExt, a:c.zFondo, b:c.zFrente, n:[-c.dir, 0]});
+    const x0 = Math.min(c.xInt, c.xExt), x1 = Math.max(c.xInt, c.xExt);
+    E.push({ax:'z', fijo:c.zFondo, a:x0, b:x1, n:[0, 1]});
+    E.push({ax:'z', fijo:c.zFrente, a:x0, b:x1, n:[0, -1]});
+  }
+  (g.pasillos || []).forEach(p => {
+    [[p.x0, 1], [p.x1, -1]].forEach(([xE, sg]) => {
+      if(g.corredor && Math.abs(xE - g.corredor.xInt) < 0.05) return;   // ese extremo da al corredor
+      E.push({ax:'x', fijo:xE, a:p.z0, b:p.z1, n:[sg, 0]});
+    });
+  });
+  return E;
+}
+// Pega una escalera a la orilla mas cercana: {edge, c, P:[x,z], n, t}
+function _escManoPegar(e, E){
+  let best = null;
+  E.forEach(ed => {
+    const len = ed.b - ed.a, m = Math.min(ESC_MANO_A/2, len/2);
+    const q = ed.ax === 'x' ? e.z : e.x;
+    const c = Math.max(ed.a + m, Math.min(ed.b - m, q));
+    const P = ed.ax === 'x' ? [ed.fijo, c] : [c, ed.fijo];
+    const d = Math.hypot(e.x - P[0], e.z - P[1]);
+    if(!best || d < best.d) best = {d, edge: ed, c, P, n: ed.n, t: ed.ax === 'x' ? [0, 1] : [1, 0]};
+  });
+  return best;
+}
+// Tramo de escalera en coordenadas locales: sube hacia +u (x); ancho v (z) de 0 a W.
+function _escManoTramo(yBase, nH, P, matViga, conPiso){
+  const H = ESC_MANO_HUELLA, W = ESC_MANO_A, S = 0.04, HM = 0.30, MT = 0.045, hB = 0.90;
+  const t = new THREE.Group();
+  for(let k = 1; k <= nH; k++){ const e = box(H*0.92, 0.03, W - 0.10, matPisoPas); e.position.set((k - 0.5)*H, yBase + k*P - 0.015, W/2); t.add(e); }
+  const L = Math.max(nH*H, 0.001), yTop = u => yBase + P + u*P/H + S;
+  [-MT/2, W + MT/2].forEach(v => {
+    const sh = new THREE.Shape(), uB = (HM - P - S)*H/P;
+    if(conPiso){ sh.moveTo(0, yBase); sh.lineTo(0, yTop(0)); sh.lineTo(L, yTop(L)); sh.lineTo(L, yTop(L) - HM); if(uB > 0) sh.lineTo(Math.min(uB, L), yBase); else sh.lineTo(0, yTop(0) - HM); }
+    else { sh.moveTo(0, yTop(0) - HM); sh.lineTo(0, yTop(0)); sh.lineTo(L, yTop(L)); sh.lineTo(L, yTop(L) - HM); }
+    sh.closePath();
+    const geo = new THREE.ExtrudeGeometry(sh, {depth: MT, bevelEnabled: false}); geo.translate(0, 0, -MT/2);
+    const mon = new THREE.Mesh(geo, matViga); mon.position.z = v; t.add(mon);
+    if(nH < 1) return;
+    const vR = v + Math.sign(v - W/2)*0.045, nP = Math.max(2, Math.round(L/0.9) + 1);
+    for(let k = 0; k < nP; k++){ const u = 0.02 + (L - 0.04)*k/(nP - 1); const po = box(0.035, hB, 0.035, matRejillaBarra); po.position.set(u, yTop(u) + hB/2, vR); t.add(po); }
+    const ang = Math.atan2(yTop(L) - yTop(0), L), lg = Math.hypot(L, yTop(L) - yTop(0));
+    [hB, hB*0.55].forEach(h => { const tb = box(lg, 0.032, 0.032, matRejillaBarra); tb.rotation.z = ang; tb.position.set(L/2, yTop(L/2) + h, vR); t.add(tb); });
+  });
+  return t;
+}
+// Coloca un tramo: arranque (centro del ancho, en el piso del tramo) y direccion en que sube.
+function _escManoPoner(g, tr, S, d){
+  const th = Math.atan2(-d[1], d[0]);
+  tr.rotation.y = th;
+  const lz = [Math.sin(th), Math.cos(th)];          // a donde apunta el ancho (v)
+  tr.position.set(S[0] - lz[0]*ESC_MANO_A/2, 0, S[1] - lz[1]*ESC_MANO_A/2);
+  g.add(tr);
+}
+function _escManoDescanso(g, C, n, t, y, matViga, abiertos){
+  const A = ESC_MANO_A, W = ESC_MANO_A, hB = 0.90;
+  const at = (a, b) => [C[0] + n[0]*a + t[0]*b, C[1] + n[1]*a + t[1]*b];
+  const pl = box(Math.abs(n[0])*A + Math.abs(t[0])*W, 0.035, Math.abs(n[1])*A + Math.abs(t[1])*W, matPisoPas);
+  pl.position.set(C[0], y - 0.0175, C[1]); g.add(pl);
+  [-W/2 + 0.03, W/2 - 0.03].forEach(b => {
+    const q = at(0, b), vg = box(Math.abs(n[0])*A + 0.03, 0.10, Math.abs(n[1])*A + 0.03, matViga);
+    vg.position.set(q[0], y - 0.085, q[1]); g.add(vg);
+  });
+  [[-1, -1], [-1, 1], [1, -1], [1, 1]].forEach(([sa, sb]) => {
+    const q = at(sa*(A/2 - 0.04), sb*(W/2 - 0.04));
+    const po = box(0.076, y - 0.035, 0.076, matMarcoSel); po.position.set(q[0], (y - 0.035)/2, q[1]); g.add(po);
+    const pi = box(0.16, 0.012, 0.16, (typeof matPieSel !== 'undefined' ? matPieSel : matMarcoSel)); pi.position.set(q[0], 0.006, q[1]); g.add(pi);
+  });
+  // Barandal en los lados que se pidan: 'n+', 'n-', 't+', 't-'
+  (abiertos || []).forEach(lado => {
+    const e = 0.045, s = lado[1] === '+' ? 1 : -1;
+    const p0 = lado[0] === 'n' ? at(s*(A/2 + e), -W/2 - e) : at(-A/2 - e, s*(W/2 + e));
+    const p1 = lado[0] === 'n' ? at(s*(A/2 + e),  W/2 + e) : at( A/2 + e, s*(W/2 + e));
+    [p0, p1].forEach(q => { const po = box(0.035, hB, 0.035, matRejillaBarra); po.position.set(q[0], y + hB/2, q[1]); g.add(po); });
+    const L = Math.hypot(p1[0] - p0[0], p1[1] - p0[1]), alongX = Math.abs(p1[0] - p0[0]) > 0.01;
+    [hB, hB*0.55].forEach(h => { const tb = box(alongX ? L : 0.032, 0.032, alongX ? 0.032 : L, matRejillaBarra); tb.position.set((p0[0] + p1[0])/2, y + h, (p0[1] + p1[1])/2); g.add(tb); });
+  });
+}
+// Arma TODAS las escaleras a mano de un bloque. Devuelve las aberturas para el
+// barandal y los marcos, y deja en g.userData lo que la planta necesita.
+function _escManoArmar(g, cfg, geo, matViga){
+  const out = {ops: [], info: []};
+  const b = cfg.bloqueRef, lista = (b && Array.isArray(b.esc)) ? b.esc : [];
+  const E = _escManoOrillas(geo);
+  g.userData.escMano = {orillas: E, info: out.info, sis: _pasEsPicking() ? 'picking' : 'selectivo'};
+  const yN = cfg.pasarela.alturaM, nNiv = cfg.pasarela.niveles || 1, A = ESC_MANO_A, H = ESC_MANO_HUELLA;
+  lista.forEach((e, i) => {
+    const pg = E.length ? _escManoPegar(e, E) : null;
+    if(!pg){ out.info.push({i, ok: false}); return; }
+    const niv = Math.min(e.nivel || 1, nNiv), alto = yN*niv;
+    const N = Math.max(2, Math.round(cfg.pasarela.alturaIn*niv/8)), P = alto/N;
+    const n = pg.n, t = pg.t, P0 = pg.P, pts = [];
+    const at = (o, a, b2) => [o[0] + n[0]*a + t[0]*b2, o[1] + n[1]*a + t[1]*b2];
+    // Descanso de llegada, pegado al piso de la pasarela (sus lados de t llevan barandal)
+    const Cd = at(P0, -A/2, 0);
+    _escManoDescanso(g, Cd, n, t, alto, matViga, ['t+', 't-']);
+    pts.push(at(P0, 0, -A/2), at(P0, 0, A/2));
+    if(e.tipo !== 'L'){
+      const nH = N - 1, run = nH*H, S = at(P0, -(A + run), 0);
+      _escManoPoner(g, _escManoTramo(0, nH, P, matViga, true), S, n);
+      pts.push(at(S, 0, -A/2), at(S, 0, A/2));
+    } else {
+      const lower = Math.ceil(N/2), upper = N - lower, yD = lower*P;
+      const n2 = upper - 1, run2 = n2*H, S2 = at(P0, -(A + run2), 0);
+      _escManoPoner(g, _escManoTramo(yD, n2, P, matViga, false), S2, n);
+      const M = at(P0, -(A + run2 + A/2), 0), sd = e.lado === -1 ? -1 : 1;
+      _escManoDescanso(g, M, n, t, yD, matViga, ['n-', sd > 0 ? 't-' : 't+']);
+      const n1 = lower - 1, run1 = n1*H, Ed = at(M, 0, sd*A/2), S1 = at(Ed, 0, sd*run1);
+      _escManoPoner(g, _escManoTramo(0, n1, P, matViga, true), S1, [-sd*t[0], -sd*t[1]]);
+      pts.push(at(M, -A/2, -A/2), at(M, -A/2, A/2), at(S1, -A/2, 0), at(S1, A/2, 0));
+    }
+    const xs = pts.map(q => q[0]), zs = pts.map(q => q[1]);
+    out.info.push({i, ok: true, bb: [Math.min(...xs), Math.min(...zs), Math.max(...xs), Math.max(...zs)]});
+    out.ops.push({nv: niv, ax: pg.edge.ax, fijo: pg.edge.fijo, a: pg.c - A/2, b: pg.c + A/2});
+  });
+  return out;
+}
+// [a,b] menos las aberturas de escalera de ese nivel sobre esa linea.
+function _escManoLibre(ops, nv, ax, fijo, a, b){
+  let iv = [[a, b]];
+  (ops || []).forEach(o => {
+    if(o.nv !== nv || o.ax !== ax || Math.abs(o.fijo - fijo) > 0.2) return;
+    iv = iv.reduce((acc, [x, y]) => {
+      if(y <= o.a || x >= o.b) acc.push([x, y]);
+      else { if(o.a - x > 0.05) acc.push([x, o.a]); if(y - o.b > 0.05) acc.push([o.b, y]); }
+      return acc;
+    }, []);
+  });
+  return iv;
+}
+function _escManoHayEn(ops, nv, ax, fijo, a, b){
+  return (ops || []).some(o => o.nv === nv && o.ax === ax && Math.abs(o.fijo - fijo) <= 0.2 && o.b > a && o.a < b);
+}
+
 function dibujarPasarelaExterior(cfg, pasillosInfo, xInicio, matVigaLocal){
   // Arquitectura según proyecto real S001029: pisos en cada pasillo + CORREDOR TRANSVERSAL de 48"
   // que cruza el extremo de todas las filas en cada nivel, con escalera recta de 48" que llega al corredor.
@@ -2994,6 +3158,13 @@ function dibujarPasarelaExterior(cfg, pasillosInfo, xInicio, matVigaLocal){
     zFondo  = acc.zFrente0 - acc.profTotalM;
   }
   const xEntrada = dir === 1 ? Math.max(...pasillosInfo.map(p=>0)) : 0; // (no usado; barandal usa xLadoCorredor)
+  // PS-4: escaleras a mano. Se arman primero y regresan las aberturas.
+  const _ps4 = idModeloPasarela(cfg) === 'PS-4';
+  const _ps4Res = _ps4 ? _escManoArmar(grupo, cfg, {
+      corredor: (escActiva && acc) ? {xInt: xCorInt, xExt: xCorExt, zFondo, zFrente, dir} : null,
+      pasillos: pasillosInfo.map(p => ({x0: xInicio, x1: xInicio + p.largoM, z0: p.zCentro - cfg.pasilloM/2, z1: p.zCentro + cfg.pasilloM/2}))
+    }, matVigaLocal) : {ops: []};
+  const _ops = _ps4Res.ops;
 
   for(let nv=1; nv<=nNiveles; nv++){
     const yPas = yNivel * nv;
@@ -3012,15 +3183,18 @@ function dibujarPasarelaExterior(cfg, pasillosInfo, xInicio, matVigaLocal){
       const xLadoCorredor = dir === 1 ? xInicio + largoPiso : xInicio;
       [xInicio, xInicio + largoPiso].forEach(xExtremo => {
         if(escActiva && acc && xExtremo === xLadoCorredor) return;   // conecta con el corredor
-        [p.zCentro - cfg.pasilloM/2, p.zCentro + cfg.pasilloM/2].forEach(zP => {
-          const poste = box(0.04, BAR_ALTO_POSTE, 0.04, matMarcoSel);
-          poste.position.set(xExtremo, yPas + BAR_ALTO_POSTE/2, zP);
-          grupo.add(poste);
-        });
-        BAR_TUBOS.forEach(dy => {
-          const tubo = box(0.03, 0.03, cfg.pasilloM, matBarandalTubo);
-          tubo.position.set(xExtremo, yPas + dy, p.zCentro);
-          grupo.add(tubo);
+        // PS-4: donde llega una escalera se abre el barandal
+        _escManoLibre(_ops, nv, 'x', xExtremo, p.zCentro - cfg.pasilloM/2, p.zCentro + cfg.pasilloM/2).forEach(([zA, zB]) => {
+          [zA, zB].forEach(zP => {
+            const poste = box(0.04, BAR_ALTO_POSTE, 0.04, matMarcoSel);
+            poste.position.set(xExtremo, yPas + BAR_ALTO_POSTE/2, zP);
+            grupo.add(poste);
+          });
+          BAR_TUBOS.forEach(dy => {
+            const tubo = box(0.03, 0.03, zB - zA, matBarandalTubo);
+            tubo.position.set(xExtremo, yPas + dy, (zA + zB)/2);
+            grupo.add(tubo);
+          });
         });
       });
     });
@@ -3159,7 +3333,8 @@ function dibujarPasarelaExterior(cfg, pasillosInfo, xInicio, matVigaLocal){
       const _clarosNv = _ps3Huecos(nv).reduce((cl, h) => cl.reduce((acc, [a, b]) => {
         if(b <= h[0] || a >= h[1]) acc.push([a, b]);
         else { if(h[0] - a > 0.05) acc.push([a, h[0]]); if(b - h[1] > 0.05) acc.push([h[1], b]); }
-        return acc; }, []), clarosCorredor);
+        return acc; }, []), clarosCorredor)
+        .reduce((acc, [a, b]) => acc.concat(_escManoLibre(_ops, nv, 'x', xCorExt, a, b)), []);   // PS-4
       _clarosNv.forEach(([zA, zB]) => {
         const largoC = zB - zA;
         BAR_TUBOS.forEach(dy => {
@@ -3173,10 +3348,16 @@ function dibujarPasarelaExterior(cfg, pasillosInfo, xInicio, matVigaLocal){
           grupo.add(poste);
         });
       });
-      BAR_TUBOS.forEach(dy => {
-        const tubo = box(ANCHO_COR, 0.03, 0.03, matBarandalTubo);
-        tubo.position.set(xCorCentro, yPas + dy, zFondo);
-        grupo.add(tubo);
+      // Punta del fondo del corredor (y en PS-4 tambien la de enfrente), abierta donde llega una escalera
+      const _xC0 = Math.min(xCorInt, xCorExt), _xC1 = Math.max(xCorInt, xCorExt);
+      (_ps4 ? [zFondo, zFrente] : [zFondo]).forEach(zP => {
+        _escManoLibre(_ops, nv, 'z', zP, _xC0, _xC1).forEach(([xA, xB]) => {
+          BAR_TUBOS.forEach(dy => {
+            const tubo = box(xB - xA, 0.03, 0.03, matBarandalTubo);
+            tubo.position.set((xA + xB)/2, yPas + dy, zP);
+            grupo.add(tubo);
+          });
+        });
       });
     }
     // ── MARCOS DE SOPORTE del corredor exterior ──
@@ -3187,7 +3368,8 @@ function dibujarPasarelaExterior(cfg, pasillosInfo, xInicio, matVigaLocal){
     ejesFilas.forEach(f => {
       let _hue = null;
       for(let nv = 1; nv <= nNiveles; nv++){
-        if(_ps3Huecos(nv).some(h => f.z + f.prof/2 > h[0] && f.z - f.prof/2 < h[1])){
+        if(_ps3Huecos(nv).some(h => f.z + f.prof/2 > h[0] && f.z - f.prof/2 < h[1])
+           || _escManoHayEn(_ops, nv, 'x', xCorExt, f.z - f.prof/2, f.z + f.prof/2)){
           (_hue = _hue || []).push([yNivel*nv - 0.05, yNivel*nv + ALTO_PASO_PASARELA]);
         }
       }
@@ -3202,6 +3384,7 @@ function dibujarPasarelaExterior(cfg, pasillosInfo, xInicio, matVigaLocal){
       }
     });
 
+    if(_ps4) return;                         // PS-4: las escaleras ya se armaron a mano
     if(idModeloPasarela(cfg) === 'PS-3'){ _escalerasFrontalesPS3(); return; }
     // PS-3: escaleras pegadas a los marcos del corredor, por fuera, subiendo hacia
     // el frente, los tramos uno encima del otro (como PS-1). Descanso de llegada en
@@ -3516,6 +3699,15 @@ function bomPasarela(cfg, add, lineasInfo, bloqueRef){
   const nNiveles = cfg.pasarela.niveles || 1;
   const escActiva = cfg.pasarela.escalera !== 'no';
   if(idModeloPasarela(cfg) === 'PS-2'){ bomPasarelaEntrepiso(cfg, add, lineasInfo); _addBarandalPas(add, cfg, bloqueRef); return; }
+  const _ps4 = idModeloPasarela(cfg) === 'PS-4';
+  if(_ps4){
+    // Escaleras a mano: una escalera por nivel que sube cada una, y 2 vigas de 48" por descanso
+    const lista = (cfg.bloqueRef && Array.isArray(cfg.bloqueRef.esc)) ? cfg.bloqueRef.esc : [];
+    const nEsc = lista.reduce((a, e) => a + Math.min(e.nivel || 1, nNiveles), 0);
+    if(nEsc) add(PASARELA_ESCALERAS[cfg.pasarela.alturaIn] || PASARELA_ESCALERAS[96], nEsc);
+    const nDesc = lista.reduce((a, e) => a + (e.tipo === 'L' ? 2 : 1), 0);
+    if(nDesc) add(skuVigaCorredor(cfg), 2*nDesc);
+  }
   // El piso del pasillo se apoya directo en las vigas de carga de los racks (naranjas).
   // No se cotiza viga extra de 48" por marco: no van en obra (referencia proyecto real).
   for(let i=0; i<lineasInfo.length-1; i++){
@@ -3536,7 +3728,7 @@ function bomPasarela(cfg, add, lineasInfo, bloqueRef){
       // Barandal exterior SOLO en los claros entre marcos (los pasillos)
       // idem: el barandal se suma una sola vez al final.
     }
-    add(PASARELA_ESCALERAS[cfg.pasarela.alturaIn] || PASARELA_ESCALERAS[96], nNiveles);
+    if(!_ps4) add(PASARELA_ESCALERAS[cfg.pasarela.alturaIn] || PASARELA_ESCALERAS[96], nNiveles);
 
     // ── MARCOS QUE CARGAN LA PASARELA (4' más altos que el nivel superior) ──
     const skuMarco = skuMarcoPasarela(cfg);
@@ -3547,7 +3739,7 @@ function bomPasarela(cfg, add, lineasInfo, bloqueRef){
       add(skuMarco, nMarcosCorredor);
       // Vigas de 48" que amarran cada poste de la fila con el marco del corredor
       add(skuVigaCorredor(cfg), nFilas * 2 * nNiveles);
-      if(nNiveles >= 2){
+      if(nNiveles >= 2 && !_ps4){
         // El pasillo de acceso se refuerza con puntales de 3"×3" en las esquinas, sin marcos
         add(skuVigaCorredor(cfg), 4);        // vigas del pasillo y del ramal
       }
@@ -4190,7 +4382,11 @@ function _bloquesNormEn(bloques, lineas){
     pas: (b && b.pas === false) ? false : true,
     // null = usa el pasillo del sistema. Un numero = este bloque lleva el suyo.
     pasillo: (b && isFinite(Number(b.pasillo)) && Number(b.pasillo) > 0)
-               ? Math.max(PASILLO_MIN_M, Math.min(PASILLO_MAX_M, Number(b.pasillo))) : null
+               ? Math.max(PASILLO_MIN_M, Math.min(PASILLO_MAX_M, Number(b.pasillo))) : null,
+    // Escaleras a mano (PS-4): punto de llegada en coordenadas del bloque.
+    esc: (b && Array.isArray(b.esc)) ? b.esc.filter(e => e && isFinite(Number(e.x)) && isFinite(Number(e.z)))
+           .map(e => ({x: +Number(e.x).toFixed(3), z: +Number(e.z).toFixed(3), tipo: e.tipo === 'L' ? 'L' : 'recta',
+                       lado: Number(e.lado) === -1 ? -1 : 1, nivel: Math.max(1, Math.min(2, parseInt(e.nivel) || 1))})) : []
   }));
   const n = bs.length;
   (lineas || []).forEach(l => { if(_bloqueDe(l) >= n) l.bloque = 0; });
@@ -4270,6 +4466,7 @@ function _cfgDeBloqueGen(cfg, filas, campoLargo, bloque){
   const k = campoLargo || 'largoM';
   return Object.assign({}, cfg, {
     lineas: filas,
+    bloqueRef: bloque,
     pasilloM: pas,
     maxLenM: Math.max(...filas.map(l => l[k])),
     maxAltoM: Math.max(...filas.map(l => l.altoM)),
@@ -8403,6 +8600,7 @@ function build(){
   }
   scene.add(grupo);
   renderCotizacion();
+  try{ _escManoUI(); }catch(e){ console.warn('escaleras a mano (lista)', e); }
 }
 
 // ── BLOQUES DE MECANO ───────────────────────────────────────────────────────
@@ -11254,11 +11452,148 @@ function _cursorClic(e){
   _cursorMover(e);
 }
 
+// ── PS-4: lista de escaleras a mano y colocacion en la planta ──
+function _escManoSis(){ return sistemaActual === 'picking' ? 'picking' : (sistemaActual === 'selectivo' ? 'selectivo' : null); }
+function _escManoActivo(){
+  const sis = _escManoSis(); if(!sis) return false;
+  const pf = sis === 'picking' ? 'pic' : 'sel';
+  const m = document.getElementById(pf + 'PasarelaModelo'), c = document.getElementById(pf + 'ChkPasarela');
+  return !!(m && c && c.checked && m.value === 'PS-4');
+}
+function _escManoGrupos(){
+  const out = [];
+  if(!grupo) return out;
+  grupo.traverse(o => { if(o.userData && o.userData.escMano && o.userData.bloque) out.push(o); });
+  return out;
+}
+function _escManoUI(){
+  ['sel', 'pic'].forEach(pf => {
+    const box = document.getElementById(pf + 'EscManoBox'); if(!box) return;
+    const sis = pf === 'pic' ? 'picking' : 'selectivo';
+    const on = _escManoActivo() && _escManoSis() === sis;
+    box.style.display = on ? '' : 'none';
+    if(!on) return;
+    const bs = _escManoBloques(sis) || [];
+    const info = {};
+    _escManoGrupos().forEach(g => { const bq = g.userData.bloque; if(bq.sis === sis) info[bq.i] = g.userData.escMano.info; });
+    const niv2 = ((document.getElementById(pf + 'PasarelaNivel2') || {}).checked);
+    let filas = '', k = 0;
+    bs.forEach((b, iB) => (b.esc || []).forEach((e, iE) => {
+      k++;
+      const inf = (info[iB] || []).find(x => x.i === iE);
+      const mal = inf && !inf.ok;
+      filas += '<div style="display:flex;align-items:center;gap:4px;flex-wrap:wrap;padding:4px 0;border-top:1px solid #eee;font-size:11px">'
+        + '<b style="min-width:22px">E' + k + '</b>' + (bs.length > 1 ? '<span style="color:#888">' + String.fromCharCode(65 + iB) + '</span>' : '')
+        + '<select onchange="_escManoSet(\'' + sis + '\',' + iB + ',' + iE + ',\'tipo\',this.value)" style="font-size:11px"><option value="recta"' + (e.tipo !== 'L' ? ' selected' : '') + '>Recta</option><option value="L"' + (e.tipo === 'L' ? ' selected' : '') + '>En L</option></select>'
+        + (e.tipo === 'L' ? '<button onclick="_escManoSet(\'' + sis + '\',' + iB + ',' + iE + ',\'lado\',' + (-(e.lado || 1)) + ')" title="Voltear la vuelta de la L" style="font-size:11px">↔</button>' : '')
+        + (niv2 ? '<select onchange="_escManoSet(\'' + sis + '\',' + iB + ',' + iE + ',\'nivel\',+this.value)" style="font-size:11px"><option value="1"' + ((e.nivel || 1) === 1 ? ' selected' : '') + '>Nivel 1</option><option value="2"' + (e.nivel === 2 ? ' selected' : '') + '>Nivel 2</option></select>' : '')
+        + '<button onclick="_escManoQuitar(\'' + sis + '\',' + iB + ',' + iE + ')" title="Quitar" style="font-size:11px;color:#c62828">🗑</button>'
+        + (mal ? '<span style="color:#c62828">⚠ no llega a ningún piso</span>' : '')
+        + '</div>';
+    }));
+    box.innerHTML = '<div style="margin-top:6px;padding:8px;border:1px dashed #DA6635;border-radius:8px;background:#fff8f4">'
+      + '<div style="font-size:11px;font-weight:700;color:#B44E23;margin-bottom:4px">📍 Escaleras a mano</div>'
+      + '<div style="font-size:10.5px;color:#666;margin-bottom:6px">Arriba: "Escalera" elige de qué lado va el corredor ("Sin escalera" = sin corredor). En la vista en planta arrastra cada escalera; se pega sola a la orilla del corredor o a la punta de un pasillo.</div>'
+      + '<div style="display:flex;gap:6px;flex-wrap:wrap">'
+      + '<button onclick="_escManoAgregar(\'' + sis + '\')" style="font-size:11px">+ Escalera</button>'
+      + '<button onclick="_escManoModoColocar()" style="font-size:11px;' + (_escManoColocar ? 'background:#DA6635;color:#fff;border:1px solid #DA6635' : '') + '">' + (_escManoColocar ? '✓ Clic en la planta para poner' : '📍 Colocar con clic') + '</button>'
+      + '</div>' + (filas || '<div style="font-size:11px;color:#999;margin-top:6px">Sin escaleras todavía.</div>') + '</div>';
+  });
+}
+function _escManoSet(sis, iB, iE, campo, val){
+  const b = (_escManoBloques(sis) || [])[iB]; if(!b || !b.esc || !b.esc[iE]) return;
+  b.esc[iE][campo] = val; build();
+}
+function _escManoQuitar(sis, iB, iE){
+  const b = (_escManoBloques(sis) || [])[iB]; if(!b || !b.esc) return;
+  b.esc.splice(iE, 1); build();
+}
+// "+ Escalera": la pone en la orilla del bloque activo que no tenga escalera cerca.
+function _escManoAgregar(sis){
+  const gs = _escManoGrupos().filter(g => g.userData.bloque.sis === sis);
+  const g = gs[0]; if(!g){ alert('Activa la pasarela de este bloque primero'); return; }
+  const iB = g.userData.bloque.i, b = _escManoBloques(sis)[iB];
+  const E = g.userData.escMano.orillas; if(!E.length){ alert('No hay piso de pasarela donde llegar'); return; }
+  const ya = b.esc || [];
+  const cand = [];
+  E.forEach(ed => [0.5, 0.25, 0.75].forEach(f => {
+    const c = ed.a + (ed.b - ed.a)*f, P = ed.ax === 'x' ? [ed.fijo, c] : [c, ed.fijo];
+    const lejos = ya.every(e => Math.hypot(e.x - P[0], e.z - P[1]) > 1.5);
+    if(lejos) cand.push({x: P[0] - ed.n[0]*0.5, z: P[1] - ed.n[1]*0.5});
+  }));
+  const q = cand[0] || {x: E[0].ax === 'x' ? E[0].fijo : E[0].a, z: E[0].ax === 'x' ? E[0].a : E[0].fijo};
+  b.esc = ya.concat([{x: +q.x.toFixed(3), z: +q.z.toFixed(3), tipo: 'recta', lado: 1, nivel: 1}]);
+  build();
+}
+function _escManoModoColocar(){
+  _escManoColocar = !_escManoColocar;
+  if(_escManoColocar){
+    const cp = document.getElementById('chkPlanta');
+    if(cp && !cp.checked){ cp.checked = true; try{ toggleVistaPlanta(true); }catch(e){} }
+  }
+  _escManoUI();
+}
+// Punto del piso bajo el mouse en coordenadas del bloque g
+function _escManoLocal(e, g){
+  const p = _pisoBajoMouse(e); if(!p) return null;
+  g.updateMatrixWorld(true);
+  const q = g.worldToLocal(p.clone());
+  return {x: q.x, z: q.z};
+}
+function _escManoBloqueMasCerca(e){
+  let best = null;
+  _escManoGrupos().forEach(g => {
+    const q = _escManoLocal(e, g); if(!q) return;
+    const pg = g.userData.escMano.orillas.length ? _escManoPegar(q, g.userData.escMano.orillas) : null;
+    if(pg && (!best || pg.d < best.d)) best = {d: pg.d, g, q};
+  });
+  return best;
+}
+function _escManoClic(e){
+  if(!_escManoColocar || !_escManoActivo()) return false;
+  const bm = _escManoBloqueMasCerca(e); if(!bm) return true;
+  const bq = bm.g.userData.bloque, b = _escManoBloques(bq.sis)[bq.i];
+  b.esc = (b.esc || []).concat([{x: +bm.q.x.toFixed(3), z: +bm.q.z.toFixed(3), tipo: 'recta', lado: 1, nivel: 1}]);
+  _escManoColocar = false;
+  build();
+  return true;
+}
+// Arrastre: si el mouse cae sobre una escalera, se mueve esa escalera.
+function _escManoDown(e){
+  if(!vistaPlanta || !_escManoActivo()) return false;
+  for(const g of _escManoGrupos()){
+    const q = _escManoLocal(e, g); if(!q) continue;
+    const hit = (g.userData.escMano.info || []).find(x => x.ok && x.bb && q.x >= x.bb[0] - 0.1 && q.x <= x.bb[2] + 0.1 && q.z >= x.bb[1] - 0.1 && q.z <= x.bb[3] + 0.1);
+    if(hit){ const bq = g.userData.bloque; _escDrag = {sis: bq.sis, iB: bq.i, iE: hit.i, g, raf: 0}; return true; }
+  }
+  return false;
+}
+function _escManoMove(e){
+  if(!_escDrag) return;
+  const q = _escManoLocal(e, _escDrag.g); if(!q) return;
+  const b = _escManoBloques(_escDrag.sis)[_escDrag.iB]; if(!b || !b.esc || !b.esc[_escDrag.iE]) return;
+  b.esc[_escDrag.iE].x = +q.x.toFixed(3); b.esc[_escDrag.iE].z = +q.z.toFixed(3);
+  if(!_escDrag.raf){
+    _escDrag.raf = requestAnimationFrame(() => {
+      if(!_escDrag) return;
+      _escDrag.raf = 0;
+      const d = _escDrag; build();
+      // build() rehace los grupos: se vuelve a tomar el del bloque
+      const g2 = _escManoGrupos().find(g => g.userData.bloque.sis === d.sis && g.userData.bloque.i === d.iB);
+      if(g2 && _escDrag) _escDrag.g = g2;
+    });
+  }
+}
+
 // ───────── Eventos ─────────
 function addEvents(){
   const dom = renderer.domElement;
-  dom.addEventListener('mousedown', e=>{isDrag=true; lpX=e.clientX; lpY=e.clientY;});
-  addEventListener('mouseup', ()=>isDrag=false);
+  dom.addEventListener('mousedown', e=>{
+    try{ if(_escManoDown(e)){ isDrag = false; return; } }catch(err){ console.warn('escalera a mano', err); }
+    isDrag=true; lpX=e.clientX; lpY=e.clientY;
+  });
+  addEventListener('mouseup', ()=>{ isDrag=false; if(_escDrag){ _escDrag = null; } });
+  dom.addEventListener('mousemove', function(e){ try{ _escManoMove(e); }catch(err){} });
   // Cursor X / Y y columnas con clic en la vista en planta
   let _clicX = 0, _clicY = 0;
   dom.addEventListener('mousemove', function(e){ try{ _cursorMover(e); }catch(err){} });
@@ -11266,6 +11601,7 @@ function addEvents(){
   dom.addEventListener('mousedown', function(e){ _clicX = e.clientX; _clicY = e.clientY; });
   dom.addEventListener('click', function(e){
     if(Math.abs(e.clientX - _clicX) > 4 || Math.abs(e.clientY - _clicY) > 4) return;   // fue arrastre
+    try{ if(_escManoClic(e)) return; }catch(err){ console.warn('escalera con clic', err); }
     try{ _cursorClic(e); }catch(err){ console.warn('columna con clic', err); }
   });
   addEventListener('resize', function(){ try{ _cursorBtnSync(); }catch(err){} });
