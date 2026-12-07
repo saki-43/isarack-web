@@ -783,7 +783,7 @@ const CAB = {alto:1.41, ancho:1.00, fondo:0.46, pilar:'141', anchoCm:100};
 // 9 nov 2026: botas, protectores, mallas, sujeciones y topes de tarima pasaron a sistema
 // ACCESORIOS con SKU ACC- (en ISA-OS y en la nube el mismo dia). Por eso cargarPrecios
 // tambien baja ACCESORIOS: sin eso esas piezas se quedan sin precio.
-const CFG_VERSION = '2026.12.07.03';
+const CFG_VERSION = '2026.12.07.04';
 // Se pinta aqui mismo, no en el init: asi el sello sale aunque algo mas truene
 // despues, que es justo cuando mas se necesita saber que version se esta viendo.
 try{ var _cfgVerEl = document.getElementById('cfgVer'); if(_cfgVerEl) _cfgVerEl.textContent = 'v' + CFG_VERSION; }catch(e){}
@@ -2608,7 +2608,7 @@ function dibujarTramoEscaleraPS2(g, xBase, zBase, yBase, subeH, anchoEsc, matVig
   [-anchoEsc/2, anchoEsc/2].forEach(zL => {
     // 4 postes verticales repartidos a lo largo del tramo
     for(let kk = 0; kk <= 3; kk++){
-      const xOff = huella*0.5 + (run - huella)*(kk/3);
+      const xOff = 0.02 + (run - 0.04)*(kk/3);   // postes en los extremos del barandal: sin puntas de tubo sueltas
       const yP = yTop(xOff);
       const poste = box(0.035, hBar, 0.035, matRejillaBarra);
       poste.position.set(xBase + sentido*xOff, yBase + yP + hBar/2, zBase + zL + Math.sign(zL)*0.045);
@@ -3079,7 +3079,9 @@ function dibujarPasarelaExterior(cfg, pasillosInfo, xInicio, matVigaLocal){
         const zRail = zL + Math.sign(zL) * 0.045;
         const hBar = 0.90;
         for(let kk=0; kk<=3; kk++){
-          const xP = huella*0.5 + (run - huella)*(kk/3);
+          // Primer poste en el primer escalon y ultimo en la llegada: el tubo remata
+          // en poste, sin puntas sueltas que lastimen (Isaac, 7 dic 2026).
+          const xP = 0.02 + (run - 0.04)*(kk/3);
           const yP = yTop(xP);
           const poste = box(0.035, hBar, 0.035, matRejillaBarra);
           poste.position.set(xP, yP + hBar/2, zRail);
