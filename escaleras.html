@@ -374,10 +374,10 @@ function calc(snap){
     const u=UL();
     const setLen=(id,cm)=>{ $(id).value = unidad==='in' ? (cm/uf()).toFixed(2) : cm.toFixed(1); };
     if(driver==='t2'){
-      upper=Math.min(escalones-1, Math.max(1, Math.round((num('t2len')-descLen-descLenP)/huella)));
+      upper=Math.min(escalones-1, Math.max(1, Math.round((num('t2len')-descLen-descLenP)/huella)+1));
       lower=escalones-upper;
       setLen('t1len', (lower-1)*huella+ancho);
-      if(snap) setLen('t2len', upper*huella+descLen+descLenP);
+      if(snap) setLen('t2len', (upper-1)*huella+descLen+descLenP);
       $('sT1').textContent=`Tramo 1 — resultado (${u})`;
       $('sT2').textContent=`Tramo 2 orilla a orilla (${u})`;
     } else {
@@ -385,19 +385,25 @@ function calc(snap){
       // descanso. Antes se dibujaba una huella de mas antes del descanso (Isaac, 5 dic 2026).
       lower=Math.min(escalones-1, Math.max(1, Math.round((num('t1len')-ancho)/huella)+1));
       upper=escalones-lower;
-      setLen('t2len', upper*huella+descLen+descLenP);
+      setLen('t2len', (upper-1)*huella+descLen+descLenP);
       if(snap) setLen('t1len', (lower-1)*huella+ancho);
       $('sT1').textContent=`Tramo 1 orilla a orilla (${u})`;
       $('sT2').textContent=`Tramo 2 — resultado (${u})`;
     }
-    $('hintTramos').textContent=`${escalones} escalones · peralte ${fmt2(peralte)} ${UL()} — tramo 1: ${lower-1} huellas · descanso = escalón ${lower} · tramo 2: ${upper} huellas`;
+    $('hintTramos').textContent=`${escalones} escalones · peralte ${fmt2(peralte)} ${UL()} — tramo 1: ${lower-1} huellas · descanso = escalón ${lower} · tramo 2: ${upper-1} huellas (el último peralte llega al piso de arriba)`;
   } else {
     lower=escalones; upper=0;
-    $('hintPeralte').textContent=`${escalones} escalones → peralte real ${fmt2(peralte)} ${UL()}`;
+    $('hintPeralte').textContent=`${escalones} peraltes · ${escalones-1} huellas → peralte real ${fmt2(peralte)} ${UL()}`;
   }
 
-  const desarrollo=escalones*huella;
-  const diagonal=Math.hypot(altura,desarrollo);
+  // El ULTIMO peralte llega al piso de arriba: ahi ya no va huella, esa es la altura
+  // final. Con 96" y peralte 8" son 12 peraltes y 11 huellas (Isaac, 7 dic 2026).
+  const desarrollo = esL ? (lower-1 + upper-1)*huella + descLen + descLenP : (escalones-1)*huella;
+  // DIAGONAL por ARRIBA, desde el piso: la linea que toca la punta de cada huella,
+  // prolongada hasta el piso = escalones x hypot(huella, peralte). No es altura contra
+  // desarrollo: ahi se mezclan las huellas con la separacion (Isaac, 7 dic 2026).
+  const pasoDiag=Math.hypot(huella,peralte);
+  const diagonal=esL ? (lower+upper)*pasoDiag : escalones*pasoDiag;
   const trazo=diagonal/escalones;
   const grados=Math.atan2(altura,desarrollo)*180/Math.PI;
 
@@ -445,7 +451,7 @@ function drawChips(c){
     chips.push(`Altura descanso · ${fmt(c.lower*c.peralte)} ${UL()}`);
     chips.push(`Descanso · ${c.descH} huellas (${fmt(c.descLen)} ${UL()})`);
     if(c.puntaHuellas>0) chips.push(`Descanso punta · ${c.puntaHuellas} huellas (${fmt(c.descLenP)} ${UL()})`);
-    chips.push(`Tramo superior · ${c.upper} escalones`);
+    chips.push(`Tramo superior · ${c.upper-1} huellas + llegada`);
   }else{
     chips.push('Escalera recta (un tramo)');
   }
@@ -465,7 +471,7 @@ function svgElevacion(o){
   let pts=[[0,0]], x=0,y=0;
   for(let i=0;i<escalones;i++){
     y+=peralte; pts.push([x,y]);
-    const tw = (esL && i===lower-1) ? descLen : huella;
+    const tw = (esL && i===lower-1) ? descLen : (i===escalones-1 ? 0 : huella);   // arriba ya no hay huella
     x+=tw; pts.push([x,y]);
   }
   if(esL && descLenP>0){ x+=descLenP; pts.push([x,y]); }
@@ -475,6 +481,18 @@ function svgElevacion(o){
   const Y=v=>H-padB-v*s;
   const poly=pts.map(p=>`${X(p[0]).toFixed(1)},${Y(p[1]).toFixed(1)}`).join(' ');
   const dim='#8a9199', txt='#3b4350';
+  // Linea de la diagonal por arriba: pasa por la punta de cada huella y baja hasta
+  // el piso (o hasta el descanso en L), que es donde se mide el monten.
+  function _lineaDiag(){
+    const n1=esL?lower:escalones;
+    const a=[X(-huella),Y(0)], b=[X((n1-1)*huella),Y(n1*peralte)];
+    let d=`M ${a[0].toFixed(1)} ${a[1].toFixed(1)} L ${b[0].toFixed(1)} ${b[1].toFixed(1)}`;
+    if(esL && escalones>lower){
+      const x0=(lower-1)*huella+descLen, y0=lower*peralte, n2=escalones-lower;
+      d+=` M ${X(x0-huella).toFixed(1)} ${Y(y0).toFixed(1)} L ${X(x0+(n2-1)*huella).toFixed(1)} ${Y(y0+n2*peralte).toFixed(1)}`;
+    }
+    return d;
+  }
   let extra='';
   if(esL){
     const hDesc=lower*peralte;
@@ -493,7 +511,7 @@ function svgElevacion(o){
   return `<svg viewBox="0 0 ${W} ${H}" font-family="monospace">
     <line x1="${padL}" y1="${Y(0)}" x2="${X(maxX)+6}" y2="${Y(0)}" stroke="#c7ccd2"/>
     <text x="${(flipX?X(0)-2:X(0)+2).toFixed(1)}" y="${Y(0)+11}" font-size="9" fill="#9aa4b1" text-anchor="${flipX?'end':'start'}">PISO</text>
-    <path d="M ${X(0)} ${Y(0)} L ${X(maxX)} ${Y(maxY)}" stroke="#9aa4b1" stroke-dasharray="4 3" fill="none"/>
+    <path d="${_lineaDiag()}" stroke="#9aa4b1" stroke-dasharray="4 3" fill="none"/>
     <polyline points="${poly}" fill="none" stroke="#DA6635" stroke-width="2" stroke-linejoin="round"/>
     ${extra}
     <line x1="${padL-13}" y1="${Y(0)}" x2="${padL-13}" y2="${Y(maxY)}" stroke="${dim}"/>
@@ -510,13 +528,13 @@ function svgElevacion(o){
 }
 
 function svgPlan_recta(escalones,huella,ancho,flipX){
-  const L=escalones*huella, W=360,H=182,padL=20,padR=54,padT=16,padB=44;
+  const nH=Math.max(1,escalones-1), L=nH*huella, W=360,H=182,padL=20,padR=54,padT=16,padB=44;
   const s=Math.min((W-padL-padR)/L,(H-padT-padB)/ancho);
   const x0=padL,y0=padT+(H-padT-padB-ancho*s)/2;
   const dim='#8a9199',txt='#3b4350';
   let lines='',nums='';
-  for(let i=1;i<escalones;i++){const xx=x0+i*huella*s;lines+=`<line x1="${xx.toFixed(1)}" y1="${y0.toFixed(1)}" x2="${xx.toFixed(1)}" y2="${(y0+ancho*s).toFixed(1)}" stroke="#DA6635" stroke-width="0.8" opacity="0.75"/>`;}
-  for(let i=0;i<escalones;i++){const cx=x0+(i+0.5)*huella*s;const n=flipX?i+1:escalones-i;nums+=`<text x="${cx.toFixed(1)}" y="${(y0+ancho*s-5).toFixed(1)}" font-size="10" fill="#b44e23" text-anchor="middle">${n}</text>`;}
+  for(let i=1;i<nH;i++){const xx=x0+i*huella*s;lines+=`<line x1="${xx.toFixed(1)}" y1="${y0.toFixed(1)}" x2="${xx.toFixed(1)}" y2="${(y0+ancho*s).toFixed(1)}" stroke="#DA6635" stroke-width="0.8" opacity="0.75"/>`;}
+  for(let i=0;i<nH;i++){const cx=x0+(i+0.5)*huella*s;const n=flipX?i+1:nH-i;nums+=`<text x="${cx.toFixed(1)}" y="${(y0+ancho*s-5).toFixed(1)}" font-size="10" fill="#b44e23" text-anchor="middle">${n}</text>`;}
   const yb=y0+ancho*s;
   return `<svg viewBox="0 0 ${W} ${H}" font-family="monospace">
     <rect x="${x0}" y="${y0.toFixed(1)}" width="${(L*s).toFixed(1)}" height="${(ancho*s).toFixed(1)}" fill="#FAECE7" stroke="#DA6635" stroke-width="1.5"/>
@@ -531,7 +549,7 @@ function svgPlan_recta(escalones,huella,ancho,flipX){
 function svgPlanta(o){
   const {escalones,huella,ancho,esL,lower,upper,descLen,descLenP,flipX,flipY}=o;
   if(!esL) return svgPlan_recta(escalones,huella,ancho,flipX);
-  const t1=(lower-1)*huella, t2=upper*huella, d=descLen, dP=descLenP||0;
+  const t1=(lower-1)*huella, t2=(upper-1)*huella, d=descLen, dP=descLenP||0;
   const totX=d+t2+dP, totY=t1+ancho;
   const W=360,H=236,padL=52,padR=60,padT=36,padB=44;
   const s=Math.min((W-padL-padR)/totX,(H-padT-padB)/totY);
@@ -550,9 +568,9 @@ function svgPlanta(o){
   }
   let steps='',nums='';
   for(let i=1;i<lower-1;i++){const yy=Yr(ancho+i*huella);steps+=`<line x1="${Xr(0).toFixed(1)}" y1="${yy.toFixed(1)}" x2="${Xr(ancho).toFixed(1)}" y2="${yy.toFixed(1)}" stroke="#DA6635" stroke-width="0.8" opacity="0.7"/>`;}
-  for(let i=1;i<upper;i++){const xx=Xr(d+i*huella);steps+=`<line x1="${xx.toFixed(1)}" y1="${Yr(0).toFixed(1)}" x2="${xx.toFixed(1)}" y2="${Yr(ancho).toFixed(1)}" stroke="#DA6635" stroke-width="0.8" opacity="0.7"/>`;}
+  for(let i=1;i<upper-1;i++){const xx=Xr(d+i*huella);steps+=`<line x1="${xx.toFixed(1)}" y1="${Yr(0).toFixed(1)}" x2="${xx.toFixed(1)}" y2="${Yr(ancho).toFixed(1)}" stroke="#DA6635" stroke-width="0.8" opacity="0.7"/>`;}
   for(let i=0;i<lower-1;i++){const yc=Yr(ancho+(i+0.5)*huella);nums+=`<text x="${Xr(ancho/2).toFixed(1)}" y="${yc.toFixed(1)}" font-size="10" fill="${cn}" text-anchor="middle" dominant-baseline="middle">${lower-1-i}</text>`;}
-  for(let i=0;i<upper;i++){const xc=Xr(d+(i+0.5)*huella);nums+=`<text x="${xc.toFixed(1)}" y="${Yr(ancho/2).toFixed(1)}" font-size="10" fill="${cn}" text-anchor="middle" dominant-baseline="middle">${lower+1+i}</text>`;}
+  for(let i=0;i<upper-1;i++){const xc=Xr(d+(i+0.5)*huella);nums+=`<text x="${xc.toFixed(1)}" y="${Yr(ancho/2).toFixed(1)}" font-size="10" fill="${cn}" text-anchor="middle" dominant-baseline="middle">${lower+1+i}</text>`;}
   const exL=Xr(0), outL=exL<cx?-12:12, t1x=exL+outL;
   const exR=Xr(totX), outR=exR<cx?-12:12, ax=exR+outR;
   const eyB=Yr(0), outB=eyB>cy?16:-16, t2y=eyB+outB;
@@ -575,13 +593,15 @@ function svgPlanta(o){
 function drawMats(o){
   const {escalones,huella,diagonal,esL,lower,upper,peralte,calibre}=o;
   const porTiraAng=Math.floor(TIRA/huella);
-  const piezasAng=2*escalones;
+  // 2 angulos por HUELLA (no por peralte): la llegada de arriba no lleva y en L el
+  // descanso tampoco.
+  const piezasAng=2*(esL ? (lower-1)+(upper-1) : escalones-1);
   const tirasAng=ceil(piezasAng/porTiraAng);
 
   let perLado, detMonten, tramosBar;
   if(esL){
-    const d1=Math.hypot(lower*peralte,lower*huella);
-    const d2=Math.hypot(upper*peralte,upper*huella);
+    const d1=lower*Math.hypot(huella,peralte);     // por arriba, desde el piso / el descanso
+    const d2=upper*Math.hypot(huella,peralte);
     perLado=ceil(d1/TIRA)+ceil(d2/TIRA);
     detMonten=`diag. tramos ${fmt(d1)}+${fmt(d2)} ${UL()} · ${perLado} pza/lado × 2`;
     tramosBar=[d1,d2];
