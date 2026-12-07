@@ -783,7 +783,7 @@ const CAB = {alto:1.41, ancho:1.00, fondo:0.46, pilar:'141', anchoCm:100};
 // 9 nov 2026: botas, protectores, mallas, sujeciones y topes de tarima pasaron a sistema
 // ACCESORIOS con SKU ACC- (en ISA-OS y en la nube el mismo dia). Por eso cargarPrecios
 // tambien baja ACCESORIOS: sin eso esas piezas se quedan sin precio.
-const CFG_VERSION = '2026.12.05.05';
+const CFG_VERSION = '2026.12.07.01';
 // Se pinta aqui mismo, no en el init: asi el sello sale aunque algo mas truene
 // despues, que es justo cuando mas se necesita saber que version se esta viendo.
 try{ var _cfgVerEl = document.getElementById('cfgVer'); if(_cfgVerEl) _cfgVerEl.textContent = 'v' + CFG_VERSION; }catch(e){}
@@ -2532,7 +2532,7 @@ function dibujarPasarelaEntrepiso(cfg, pasillosInfo, xInicio, matVigaLocal){
   const nCuerpos = pasillosInfo[0].cuerposAdj || 5;
   const bahia = largoTot / nCuerpos;
   const nEscT = Math.max(8, Math.round(yNivel / 0.20));
-  const runT = nEscT * 0.25;
+  const runT = (nEscT - 1) * 0.25;   // El ULTIMO peralte llega al piso de la pasarela: ahi no va huella (Isaac, 7 dic 2026).
   // Descanso al terminar la escalera: del ancho de la escalera, no de una bahía,
   // y sin losa de conexión — no debe sobresalir ni al frente ni a los lados.
   // El descanso llega hasta la línea del SIGUIENTE marco, no se queda a media bahía
@@ -2578,7 +2578,7 @@ function dibujarPasarelaEntrepiso(cfg, pasillosInfo, xInicio, matVigaLocal){
 function dibujarTramoEscaleraPS2(g, xBase, zBase, yBase, subeH, anchoEsc, matViga, sentido){
   sentido = sentido || 1;
   const nEsc = Math.max(8, Math.round(subeH / 0.20));
-  const huella = 0.25, run = nEsc * huella;
+  const huella = 0.25, run = (nEsc - 1) * huella;   // El ULTIMO peralte llega al piso de la pasarela: ahi no va huella (Isaac, 7 dic 2026).
   const H = 0.24, Hx = H * run / subeH;
   const sh = new THREE.Shape();
   sh.moveTo(0,0); sh.lineTo(run, subeH); sh.lineTo(run, subeH - H); sh.lineTo(Hx, 0); sh.closePath();
@@ -2590,7 +2590,7 @@ function dibujarTramoEscaleraPS2(g, xBase, zBase, yBase, subeH, anchoEsc, matVig
     lg.position.set(xBase, yBase, zBase + zL);
     g.add(lg);
   });
-  for(let e=1; e<=nEsc; e++){
+  for(let e=1; e<nEsc; e++){
     const esc = box(huella*0.92, 0.03, anchoEsc - 0.10, matPisoPas);
     esc.position.set(xBase + sentido*(e-0.5)*huella, yBase + e*(subeH/nEsc), zBase);
     g.add(esc);
@@ -2707,7 +2707,7 @@ function _bahiasEscaleraPS2(cfg, anchoCuerpo){
   const yNivel = (cfg && cfg.pasarela && cfg.pasarela.alturaM) || 0;
   const ancho = anchoCuerpo > 0 ? anchoCuerpo : 1;
   const nEscT = Math.max(8, Math.round(yNivel / 0.20));
-  const runT = nEscT * 0.25;
+  const runT = (nEscT - 1) * 0.25;   // El ULTIMO peralte llega al piso de la pasarela: ahi no va huella (Isaac, 7 dic 2026).
   return Math.max(1, Math.ceil((runT + 0.001) / ancho));
 }
 // En una fila DOBLE la escalera PS-2 sube por UNA sola cara: la del frente
@@ -2802,7 +2802,7 @@ function cuerpoRamalPasarela(cfg, xInicio, anchoCuerpo, nCuerpos, todas){
   const dir = cfg.pasarela.escalera === 'izq' ? -1 : 1;
   const largoTot = anchoCuerpo * nCuerpos;
   const xBorde = dir === 1 ? xInicio + largoTot : xInicio;
-  const run = Math.round(cfg.pasarela.alturaIn / 8) * 0.25;
+  const run = (Math.round(cfg.pasarela.alturaIn / 8) - 1) * 0.25;   // n-1 huellas, igual que tramoEscalera
   const xArranque = xBorde - dir*run;
   const kMarco = dir === 1
     ? Math.floor((xArranque - xInicio) / anchoCuerpo - 0.02)
@@ -3026,12 +3026,12 @@ function dibujarPasarelaExterior(cfg, pasillosInfo, xInicio, matVigaLocal){
     const nSteps = Math.round(cfg.pasarela.alturaIn / 8);
     const huella = 0.25, anchoEsc = 1.18;      // escalera de 48" de ancho
     const rise = yNivel / nSteps;
-    const run = nSteps * huella;
+    const run = (nSteps - 1) * huella;          // El ULTIMO peralte llega al piso de la pasarela: ahi no va huella (Isaac, 7 dic 2026).
     const DESC = 1.2;                          // descanso entre tramos
     const xCorCentro = (xCorExt + xCorInt)/2;
     function tramoEscalera(){
       const g = new THREE.Group();
-      for(let s=1; s<=nSteps; s++){
+      for(let s=1; s<nSteps; s++){
         const esc = box(huella*0.92, 0.03, anchoEsc - 0.10, matPisoPas);
         esc.position.set((s-0.5)*huella, s*rise - 0.015, 0);
         g.add(esc);
