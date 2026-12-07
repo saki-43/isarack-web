@@ -390,10 +390,10 @@ function calc(snap){
       $('sT1').textContent=`Tramo 1 orilla a orilla (${u})`;
       $('sT2').textContent=`Tramo 2 — resultado (${u})`;
     }
-    $('hintTramos').textContent=`${escalones} escalones · peralte ${fmt2(peralte)} ${UL()} — tramo 1: ${lower-1} huellas · descanso = escalón ${lower} · tramo 2: ${upper-1} huellas (el último peralte llega al piso de arriba)`;
+    $('hintTramos').textContent=`${escalones-1} escalones (${escalones} peraltes) · peralte ${fmt2(peralte)} ${UL()} — tramo 1: ${lower-1} huellas · descanso = escalón ${lower} · tramo 2: ${upper-1} huellas (el último peralte llega al piso de arriba)`;
   } else {
     lower=escalones; upper=0;
-    $('hintPeralte').textContent=`${escalones} peraltes · ${escalones-1} huellas → peralte real ${fmt2(peralte)} ${UL()}`;
+    $('hintPeralte').textContent=`${escalones-1} escalones (${escalones} peraltes) → peralte real ${fmt2(peralte)} ${UL()}`;
   }
 
   // El ULTIMO peralte llega al piso de arriba: ahi ya no va huella, esa es la altura
@@ -405,7 +405,7 @@ function calc(snap){
   const pasoDiag=Math.hypot(huella,peralte);
   const diagonal=esL ? (lower+upper)*pasoDiag : escalones*pasoDiag;
   const trazo=diagonal/escalones;
-  const grados=Math.atan2(altura,desarrollo)*180/Math.PI;
+  const grados=Math.atan2(peralte,huella)*180/Math.PI;   // pendiente real del escalon
 
   const ft=altura/PIE;
   // CALIBRE DEL MONTEN (Isaac, 22 sep 2026): pasando los 10 pies la escalera se
@@ -432,7 +432,8 @@ function calc(snap){
 function drawMetrics(r){
   const u=UL();
   const m=[
-    ['Escalones',r.escalones,''],
+    ['Escalones',Math.max(1,r.escalones-1),''],   // donde pisas; el ultimo peralte llega al piso de arriba
+    ['Peraltes',r.escalones,''],
     ['Peralte',fmt2(r.peralte),u],
     ['Huella',fmt(num('huella')),u],
     ['Desarrollo',fmt(r.desarrollo),u],
