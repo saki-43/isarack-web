@@ -299,6 +299,12 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
       </div>
     </div>
 
+    <div class="card noprint">
+      <h2>Vista 3D</h2>
+      <div id="v3d" style="position:relative;height:380px;border-radius:10px;overflow:hidden;background:#eef0f2;touch-action:none;cursor:grab"></div>
+      <div class="hint" style="margin-top:6px">Arrastra para girar · rueda o pellizco para acercar. Se arma sola con las medidas capturadas.</div>
+    </div>
+
     <div class="card">
       <h2>Marcado del montén (diagonal acumulada)</h2>
       <div class="hint">Mide desde abajo sobre el montén ya colocado. Paso entre marcas = trazo.</div>
@@ -315,6 +321,8 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
   </div>
 </div>
 
+<script src="vendor/three.min.js"></script>
+<script>if(typeof THREE==='undefined')document.write('<scr'+'ipt src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"><\/scr'+'ipt>');</script>
 <script>
 const $=id=>document.getElementById(id);
 const PIE=30.48, TIRA=600, SOLERA=47*2.54, IN=2.54;
@@ -425,8 +433,116 @@ function calc(snap){
   const D={escalones,huella,peralte,ancho,esL,lower,upper,descH,descLen,descLenP,altura,desarrollo,diagonal,flipX,flipY};
   $('svgElev').innerHTML=svgElevacion(D);
   $('svgPlan').innerHTML=svgPlanta(D);
+  try{ draw3D(D); }catch(e){ console.warn('3D escalera', e); }
 
   drawMats({escalones,huella,diagonal,esL,lower,upper,peralte,calibre});
+}
+
+// ── VISTA 3D (Isaac, 7 dic 2026) ──────────────────────────────────────────────
+// Se arma con las mismas reglas de los dibujos: n peraltes y n-1 huellas, en L el
+// descanso es el escalon `lower`; monten por el costado de los escalones con la punta
+// cortada a 90 grados en el primer escalon; barandal por fuera del monten que remata
+// en poste; descanso con 4 postes de 3"x3" y barandal en sus lados abiertos.
+const E3={};
+function _e3Init(){
+  if(E3.ok||typeof THREE==='undefined') return !!E3.ok;
+  const el=$('v3d'); if(!el) return false;
+  E3.renderer=new THREE.WebGLRenderer({antialias:true,preserveDrawingBuffer:true});
+  E3.renderer.setPixelRatio(Math.min(2,window.devicePixelRatio||1));
+  el.appendChild(E3.renderer.domElement);
+  E3.scene=new THREE.Scene(); E3.scene.background=new THREE.Color(0xeef0f2);
+  E3.camera=new THREE.PerspectiveCamera(35,1,0.05,200);
+  E3.scene.add(new THREE.HemisphereLight(0xffffff,0x8a8f96,0.9));
+  const dl=new THREE.DirectionalLight(0xffffff,0.75); dl.position.set(4,7,5); E3.scene.add(dl);
+  const M=c=>new THREE.MeshLambertMaterial({color:c,side:THREE.DoubleSide});
+  E3.m={nar:M(0xC8571F),gris:M(0x6e7278),bar:M(0xb9bcc0),verde:M(0x1f6b34),piso:M(0xdfe2e5),sup:new THREE.MeshLambertMaterial({color:0x9aa0a6,transparent:true,opacity:0.5,side:THREE.DoubleSide})};
+  E3.az=0.8; E3.el=0.35; E3.zoom=1;
+  let drag=null;
+  el.addEventListener('pointerdown',e=>{drag={x:e.clientX,y:e.clientY,az:E3.az,el:E3.el};el.setPointerCapture(e.pointerId);el.style.cursor='grabbing';});
+  el.addEventListener('pointermove',e=>{if(!drag)return;E3.az=drag.az-(e.clientX-drag.x)*0.008;E3.el=Math.max(0.05,Math.min(1.4,drag.el+(e.clientY-drag.y)*0.006));_e3Render();});
+  const fin=()=>{drag=null;el.style.cursor='grab';};
+  el.addEventListener('pointerup',fin); el.addEventListener('pointercancel',fin);
+  el.addEventListener('wheel',e=>{e.preventDefault();E3.zoom=Math.max(0.4,Math.min(2.5,E3.zoom*(e.deltaY>0?1.1:0.9)));_e3Render();},{passive:false});
+  window.addEventListener('resize',_e3Render);
+  E3.ok=true; return true;
+}
+function _e3Render(){
+  if(!E3.ok) return;
+  const el=$('v3d'), w=el.clientWidth||600, h=el.clientHeight||380;
+  E3.renderer.setSize(w,h,false); E3.renderer.domElement.style.width='100%'; E3.renderer.domElement.style.height='100%';
+  E3.camera.aspect=w/h; E3.camera.updateProjectionMatrix();
+  const c=E3.centro||new THREE.Vector3(), d=(E3.dist||6)*E3.zoom;
+  E3.camera.position.set(c.x+d*Math.cos(E3.el)*Math.sin(E3.az), c.y+d*Math.sin(E3.el), c.z+d*Math.cos(E3.el)*Math.cos(E3.az));
+  E3.camera.lookAt(c); E3.renderer.render(E3.scene,E3.camera);
+}
+function draw3D(o){
+  if(!_e3Init()) return;
+  if(E3.g){ E3.scene.remove(E3.g); E3.g.traverse(x=>{if(x.geometry)x.geometry.dispose();}); }
+  const g=new THREE.Group(); E3.g=g; E3.scene.add(g);
+  const m=E3.m, cm=v=>v/100;
+  const H=cm(o.huella), P=cm(o.peralte), W=cm(o.ancho), S=0.04, HM=0.30, MT=0.045, hB=0.90;
+  const box=(x,y,z,mt)=>new THREE.Mesh(new THREE.BoxGeometry(x,y,z),mt);
+  const add=(mesh,x,y,z)=>{mesh.position.set(x,y,z);g.add(mesh);return mesh;};
+  // Tramo en coordenadas locales: sube hacia +u; ancho en v de 0 a W.
+  function tramo(yBase,n,conPiso){
+    const t=new THREE.Group();
+    for(let k=1;k<=n;k++){ const e=box(H*0.94,0.03,W-0.10,m.gris); e.position.set((k-0.5)*H,yBase+k*P-0.015,W/2); t.add(e); }
+    const L=Math.max(n*H,0.001), yTop=u=>yBase+P+u*P/H+S;
+    [-MT/2, W+MT/2].forEach(v=>{
+      const sh=new THREE.Shape(), uB=(HM-P-S)*H/P;
+      if(conPiso){ sh.moveTo(0,yBase); sh.lineTo(0,yTop(0)); sh.lineTo(L,yTop(L)); sh.lineTo(L,yTop(L)-HM); if(uB>0) sh.lineTo(Math.min(uB,L),yBase); else sh.lineTo(0,yTop(0)-HM); }
+      else { sh.moveTo(0,yTop(0)-HM); sh.lineTo(0,yTop(0)); sh.lineTo(L,yTop(L)); sh.lineTo(L,yTop(L)-HM); }
+      sh.closePath();
+      const geo=new THREE.ExtrudeGeometry(sh,{depth:MT,bevelEnabled:false}); geo.translate(0,0,-MT/2);
+      const mon=new THREE.Mesh(geo,m.nar); mon.position.z=v; t.add(mon);
+      if(n<1) return;
+      const vR=v+Math.sign(v-W/2)*0.045;
+      const nP=Math.max(2,Math.round(L/0.9)+1);
+      for(let k=0;k<nP;k++){ const u=0.02+(L-0.04)*k/(nP-1); const po=box(0.035,hB,0.035,m.bar); po.position.set(u,yTop(u)+hB/2,vR); t.add(po); }
+      const ang=Math.atan2(yTop(L)-yTop(0),L), lg=Math.hypot(L,yTop(L)-yTop(0));
+      [hB,hB*0.55].forEach(h=>{ const tb=box(lg,0.032,0.032,m.bar); tb.rotation.z=ang; tb.position.set(L/2,yTop(L/2)+h,vR); t.add(tb); });
+    });
+    return t;
+  }
+  function postes(pts,y){ pts.forEach(([x,z])=>{ add(box(0.076,y,0.076,m.verde),x,y/2,z); add(box(0.16,0.01,0.16,m.verde),x,0.005,z); }); }
+  function barandal(x0,z0,x1,z1,y){
+    const L=Math.hypot(x1-x0,z1-z0); if(L<0.05) return;
+    [[x0,z0],[x1,z1]].forEach(([x,z])=>add(box(0.035,hB,0.035,m.bar),x,y+hB/2,z));
+    [hB,hB*0.55].forEach(h=>{ const t=box(Math.abs(x1-x0)>0.01?L:0.032,0.032,Math.abs(z1-z0)>0.01?L:0.032,m.bar); add(t,(x0+x1)/2,y+h,(z0+z1)/2); });
+  }
+  function plataforma(x0,x1,z0,z1,y){
+    add(box(x1-x0,0.035,z1-z0,m.gris),(x0+x1)/2,y-0.0175,(z0+z1)/2);
+    [z0+0.03,z1-0.03].forEach(z=>add(box(x1-x0,0.10,0.05,m.nar),(x0+x1)/2,y-0.085,z));
+    const i=0.038; postes([[x0+i,z0+i],[x1-i,z0+i],[x0+i,z1-i],[x1-i,z1-i]],y-0.035);
+  }
+  const yFin=o.escalones*P; let xMax, zMax;
+  if(!o.esL){
+    const n=Math.max(0,o.escalones-1), t=tramo(0,n,true); g.add(t);   // sube hacia +X
+    xMax=n*H; zMax=W;
+    add(box(1.0,0.04,W+0.4,m.sup),xMax+0.5,yFin-0.02,W/2);          // piso de llegada (referencia)
+  } else {
+    const n1=Math.max(0,o.lower-1), n2=Math.max(0,o.upper-1);
+    const d=cm(o.descLen), dP=cm(o.descLenP||0), yD=o.lower*P;
+    const t1=tramo(0,n1,true); t1.rotation.y=Math.PI/2; t1.position.set(0,0,W+n1*H); g.add(t1);   // sube hacia -Z
+    plataforma(0,d,0,W,yD);
+    const e=0.045;
+    barandal(-e,-e,-e,W+e,yD);                       // lado de afuera
+    barandal(-e,-e,d+e,-e,yD);                       // fondo
+    if(d-W>0.05) barandal(W+e,W+e,d,W+e,yD);         // pedazo libre entre los dos tramos
+    const t2=tramo(yD,n2,false); t2.position.set(d,0,0); g.add(t2);   // sube hacia +X
+    xMax=d+n2*H+dP; zMax=W+n1*H;
+    if(dP>0.01){
+      plataforma(d+n2*H,xMax,0,W,yFin);
+      barandal(d+n2*H,-e,xMax+e,-e,yFin); barandal(d+n2*H,W+e,xMax+e,W+e,yFin);
+    } else add(box(1.0,0.04,W+0.4,m.sup),xMax+0.5,yFin-0.02,W/2);
+  }
+  // Giro / posicion: el mismo espejo que la planta
+  const sx=o.flipX?-1:1, sz=o.flipY?-1:1;
+  g.scale.set(sx,1,sz); g.position.set(o.flipX?xMax:0,0,o.flipY?zMax:0);
+  const pisoG=box(xMax+3,0.02,zMax+3,m.piso); pisoG.position.set(xMax/2,-0.01,zMax/2); E3.scene.remove(E3.pisoG||new THREE.Object3D()); E3.pisoG=pisoG; E3.scene.add(pisoG);
+  E3.centro=new THREE.Vector3(xMax/2, yFin*0.45, zMax/2);
+  E3.dist=Math.max(4, Math.hypot(xMax,zMax,yFin)*1.9);
+  _e3Render();
 }
 
 function drawMetrics(r){
