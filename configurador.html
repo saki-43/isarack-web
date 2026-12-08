@@ -787,7 +787,7 @@ const CAB = {alto:1.41, ancho:1.00, fondo:0.46, pilar:'141', anchoCm:100};
 // 9 nov 2026: botas, protectores, mallas, sujeciones y topes de tarima pasaron a sistema
 // ACCESORIOS con SKU ACC- (en ISA-OS y en la nube el mismo dia). Por eso cargarPrecios
 // tambien baja ACCESORIOS: sin eso esas piezas se quedan sin precio.
-const CFG_VERSION = '2026.12.08.04';
+const CFG_VERSION = '2026.12.08.05';
 // Se pinta aqui mismo, no en el init: asi el sello sale aunque algo mas truene
 // despues, que es justo cuando mas se necesita saber que version se esta viendo.
 try{ var _cfgVerEl = document.getElementById('cfgVer'); if(_cfgVerEl) _cfgVerEl.textContent = 'v' + CFG_VERSION; }catch(e){}
@@ -3236,6 +3236,36 @@ function _escManoPasillo(g, e, pz, ctx, dibujar){
   const niv = Math.min(e.nivel || 1, ctx.nNiv), yB = (niv - 1)*yN, nH = N - 1, run = nH*H;
   if(pz.x1 - pz.x0 < run + 0.4) return null;
   const sd = e.lado === -1 ? -1 : 1, zc = (pz.z0 + pz.z1)/2;
+  if(e.tipo === 'L'){
+    // L dentro del pasillo (Isaac, 8 dic 2026): el tramo de arriba corre a lo largo del
+    // pasillo hasta el hueco; abajo, descanso en el pasillo y el primer tramo entra
+    // de lado desde la fila (ahi se le quitan niveles al rack). vuelta = de que fila.
+    const vu = e.vuelta === -1 ? -1 : 1;
+    const lower = Math.ceil(N/2), upper = N - lower, yD = yB + lower*P;
+    const n2 = upper - 1, run2 = n2*H, n1 = lower - 1, run1 = n1*H, L = A + run2;
+    if(pz.x1 - pz.x0 < L + 0.4) return null;
+    let x0 = e.x - sd*L/2;                                // donde empieza el descanso
+    const lo2 = sd > 0 ? pz.x0 + 0.1 : pz.x0 + 0.1 + L, hi2 = sd > 0 ? pz.x1 - 0.1 - L : pz.x1 - 0.1;
+    x0 = Math.max(lo2, Math.min(hi2, x0));
+    const xs2 = x0 + sd*A, xe = xs2 + sd*run2, xDc = x0 + sd*A/2;
+    const rects = [], huecos = [];
+    if(dibujar){
+      const t2 = _escManoTramo(yD, n2, P, mv, false); if(Ae < A) t2.scale.z = Ae/A;
+      _escManoPoner(g, t2, [xs2, zc], [sd, 0]);
+      _escManoDescanso(g, [xDc, zc], [sd, 0], [0, 1], yD, mv, ['n-', vu > 0 ? 't-' : 't+']);
+      _escManoPoner(g, _escManoTramo(yB, n1, P, mv, niv === 1), [xDc, zc + vu*(A/2 + run1)], [0, -vu]);
+      if(niv > 1) _escManoDescanso(g, [xDc, zc + vu*(A + run1)], [sd, 0], [0, 1], yB, mv, []);
+      const yH = yB + yN, hB = 0.90;
+      [pz.z0 + 0.03, pz.z1 - 0.03].forEach(zP => { const po = box(0.035, hB, 0.035, matRejillaBarra); po.position.set(x0, yH + hB/2, zP); g.add(po); });
+      [hB, hB*0.55].forEach(h => { const tb = box(0.032, 0.032, ancho - 0.06, matRejillaBarra); tb.position.set(x0, yH + h, zc); g.add(tb); });
+    }
+    const a = Math.min(x0, xe), b = Math.max(x0, xe);
+    huecos.push({pz: zc, nv: niv, a, b});
+    rects.push({cx: (xs2 + xe)/2, cz: zc, w: run2, d: Ae}, {cx: xDc, cz: zc, w: A, d: A},
+               {cx: xDc, cz: zc + vu*(A/2 + run1/2), w: A, d: run1});
+    const zFar = zc + vu*(A/2 + run1 + (niv > 1 ? A : 0));
+    return {huecos, rects, bb: [a, Math.min(pz.z0, zFar), b, Math.max(pz.z1, zFar)]};
+  }
   // arranque: centrado en el punto y que quepa en el largo del pasillo
   let xs = e.x - sd*run/2;
   const lo = sd > 0 ? pz.x0 + 0.1 : pz.x0 + 0.1 + run, hi = sd > 0 ? pz.x1 - 0.1 - run : pz.x1 - 0.1;
@@ -4555,7 +4585,8 @@ function _bloquesNormEn(bloques, lineas){
     esc: (b && Array.isArray(b.esc)) ? b.esc.filter(e => e && isFinite(Number(e.x)) && isFinite(Number(e.z)))
            .map(e => ({x: +Number(e.x).toFixed(3), z: +Number(e.z).toFixed(3), tipo: e.tipo === 'L' ? 'L' : 'recta',
                        lado: Number(e.lado) === -1 ? -1 : 1, nivel: Math.max(1, Math.min(2, parseInt(e.nivel) || 1)),
-                       modo: ['paralela', 'orilla', 'encima'].indexOf(e.modo) >= 0 ? e.modo : undefined})) : []
+                       modo: ['paralela', 'orilla', 'encima'].indexOf(e.modo) >= 0 ? e.modo : undefined,
+                       vuelta: Number(e.vuelta) === -1 ? -1 : 1})) : []
   }));
   const n = bs.length;
   (lineas || []).forEach(l => { if(_bloqueDe(l) >= n) l.bloque = 0; });
@@ -11659,15 +11690,15 @@ function _escManoUI(){
             ? '<select onchange="_escManoSet(\'' + sis + '\',' + iB + ',' + iE + ',\'modo\',this.value)" style="font-size:11px"><option value=""' + (e.modo !== 'paralela' ? ' selected' : '') + '>De frente</option><option value="paralela"' + (e.modo === 'paralela' ? ' selected' : '') + '>Pegada a la orilla</option></select>' : '')
         + ((niv2 && e.nivel === 2 && e.tipo !== 'L')
             ? '<select onchange="_escManoSet(\'' + sis + '\',' + iB + ',' + iE + ',\'modo\',this.value)" style="font-size:11px"><option value="orilla"' + (e.modo !== 'encima' ? ' selected' : '') + '>Pegada a la orilla</option><option value="encima"' + (e.modo === 'encima' ? ' selected' : '') + '>Encima de la de abajo</option></select>' : '')
-        + ((e.modo !== 'encima' || !(niv2 && e.nivel === 2)) ? '<button onclick="_escManoSet(\'' + sis + '\',' + iB + ',' + iE + ',\'lado\',' + (-(e.lado || 1)) + ')" title="' + (e.tipo === 'L' ? 'Voltear la vuelta de la L' : 'Cambiar hacia qué lado sube (pegada a la orilla o dentro del pasillo)') + '" style="font-size:11px">↔</button>' : '')
-        + ((niv2 && e.nivel === 2 && e.tipo === 'L') ? '<span style="color:#8a5a00;font-size:10.5px">Donde pase por el rack, quítale niveles con el hueco de escalera.</span>' : '')
+        + ((e.modo !== 'encima' || !(niv2 && e.nivel === 2)) ? '<button onclick="_escManoGirar(\'' + sis + '\',' + iB + ',' + iE + ')" title="Girar en su lugar (también con la tecla R mientras la arrastras)" style="font-size:11px">⟳ Girar</button>' : '')
+        + ((e.tipo === 'L') ? '<span style="color:#8a5a00;font-size:10.5px">Donde pase por el rack, quítale niveles con el hueco de escalera.</span>' : '')
         + '<button onclick="_escManoQuitar(\'' + sis + '\',' + iB + ',' + iE + ')" title="Quitar" style="font-size:11px;color:#c62828">🗑</button>'
         + (mal ? '<span style="color:#c62828">' + (inf.angosto ? '⚠ no cabe en ese pasillo (muy angosto o muy corto)' : inf.sinBase ? '⚠ pon primero una "Piso → 2do nivel" Recta pegada a la orilla; esta se sube encima de ella' : '⚠ no llega a ningún piso') + '</span>' : '')
         + '</div>';
     }));
     box.innerHTML = '<div style="margin-top:6px;padding:8px;border:1px dashed #DA6635;border-radius:8px;background:#fff8f4">'
       + '<div style="font-size:11px;font-weight:700;color:#B44E23;margin-bottom:4px">📍 Escaleras a mano</div>'
-      + '<div style="font-size:10.5px;color:#666;margin-bottom:6px">Arriba: "Escalera" elige de qué lado va el corredor ("Sin escalera" = sin corredor). En la vista en planta arrastra cada escalera; se pega sola a la orilla del corredor o a la punta de un pasillo, o suéltala DENTRO de un pasillo para que suba a lo largo de él.</div>'
+      + '<div style="font-size:10.5px;color:#666;margin-bottom:6px">Arriba: "Escalera" elige de qué lado va el corredor ("Sin escalera" = sin corredor). En la vista en planta arrastra cada escalera; se pega sola a la orilla del corredor o a la punta de un pasillo, o suéltala DENTRO de un pasillo para que suba a lo largo de él. ⟳ Girar (o tecla R mientras arrastras) la gira en su lugar.</div>'
       + '<div style="display:flex;gap:6px;flex-wrap:wrap">'
       + '<button onclick="_escManoAgregar(\'' + sis + '\')" style="font-size:11px">+ Escalera</button>'
       + '<button onclick="_escManoModoColocar()" style="font-size:11px;' + (_escManoColocar ? 'background:#DA6635;color:#fff;border:1px solid #DA6635' : '') + '">' + (_escManoColocar ? '✓ Clic en la planta para poner' : '📍 Colocar con clic') + '</button>'
@@ -11677,6 +11708,28 @@ function _escManoUI(){
 function _escManoSet(sis, iB, iE, campo, val){
   const b = (_escManoBloques(sis) || [])[iB]; if(!b || !b.esc || !b.esc[iE]) return;
   b.esc[iE][campo] = val; build();
+}
+// ⟳ Girar en su lugar: pasa por las orientaciones que tiene sentido en donde esta.
+function _escManoGirar(sis, iB, iE, sinBuild){
+  const b = (_escManoBloques(sis) || [])[iB]; if(!b || !b.esc || !b.esc[iE]) return;
+  const e = b.esc[iE];
+  const g = _escManoGrupos().find(x => x.userData.bloque.sis === sis && x.userData.bloque.i === iB);
+  const enPas = g && _escManoEnPasillo(e, g.userData.escMano.ctx);
+  const n2 = e.nivel === 2;
+  if(enPas){
+    if(e.tipo === 'L'){            // 4 posiciones: sube a un lado u otro × vuelta de una fila u otra
+      if(e.vuelta === -1){ e.vuelta = 1; e.lado = e.lado === -1 ? 1 : -1; } else e.vuelta = -1;
+    } else e.lado = e.lado === -1 ? 1 : -1;
+  } else if(e.tipo === 'L'){
+    e.lado = e.lado === -1 ? 1 : -1;
+  } else if(!n2){                  // de frente -> pegada hacia un lado -> pegada hacia el otro
+    if(e.modo !== 'paralela'){ e.modo = 'paralela'; e.lado = 1; }
+    else if(e.lado !== -1) e.lado = -1;
+    else { e.modo = undefined; e.lado = 1; }
+  } else if(e.modo !== 'encima'){
+    e.lado = e.lado === -1 ? 1 : -1;
+  }
+  if(!sinBuild) build();
 }
 function _escManoQuitar(sis, iB, iE){
   const b = (_escManoBloques(sis) || [])[iB]; if(!b || !b.esc) return;
@@ -11763,6 +11816,13 @@ function _escManoMove(e){
     if(bm) _escManoSombra(bm.g, {x: bm.q.x, z: bm.q.z, tipo: 'recta', lado: 1, nivel: 1});
   }
 }
+addEventListener('keydown', ev => {
+  if(!_escDrag || !(ev.key === 'r' || ev.key === 'R')) return;
+  ev.preventDefault();
+  _escManoGirar(_escDrag.sis, _escDrag.iB, _escDrag.iE, true);
+  const es = _escManoBloques(_escDrag.sis)[_escDrag.iB].esc[_escDrag.iE];
+  _escManoSombra(_escDrag.g, es); _escDrag.movio = true;
+});
 function _escManoUp(){
   if(!_escDrag) return;
   const movio = _escDrag.movio; _escDrag = null;
