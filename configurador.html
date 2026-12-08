@@ -787,7 +787,7 @@ const CAB = {alto:1.41, ancho:1.00, fondo:0.46, pilar:'141', anchoCm:100};
 // 9 nov 2026: botas, protectores, mallas, sujeciones y topes de tarima pasaron a sistema
 // ACCESORIOS con SKU ACC- (en ISA-OS y en la nube el mismo dia). Por eso cargarPrecios
 // tambien baja ACCESORIOS: sin eso esas piezas se quedan sin precio.
-const CFG_VERSION = '2026.12.08.02';
+const CFG_VERSION = '2026.12.08.03';
 // Se pinta aqui mismo, no en el init: asi el sello sale aunque algo mas truene
 // despues, que es justo cuando mas se necesita saber que version se esta viendo.
 try{ var _cfgVerEl = document.getElementById('cfgVer'); if(_cfgVerEl) _cfgVerEl.textContent = 'v' + CFG_VERSION; }catch(e){}
@@ -3096,12 +3096,13 @@ function _escManoArmar(g, cfg, geo, matViga){
   const yN = cfg.pasarela.alturaM, nNiv = cfg.pasarela.niveles || 1;
   // Cada tramo sube UN nivel: piso -> 2do nivel (pasarela 1) o 2do -> 3er (pasarela 2).
   const N = Math.max(2, Math.round(cfg.pasarela.alturaIn/8));
-  const ctx = {N, P: yN/N, yN, nNiv, matViga};
+  const ctx = {N, P: yN/N, yN, nNiv, matViga, lista, E};
   g.userData.escMano = {orillas: E, info: out.info, sis: _pasEsPicking() ? 'picking' : 'selectivo', ctx};
   lista.forEach((e, i) => {
     const pg = E.length ? _escManoPegar(e, E) : null;
     if(!pg){ out.info.push({i, ok: false}); return; }
     const r = _escManoUna(g, e, pg, ctx, true);
+    if(r.sinBase){ out.info.push({i, ok: false, sinBase: true}); return; }
     r.ops.forEach(o => out.ops.push(o));
     out.info.push({i, ok: true, bb: r.bb});
   });
@@ -3132,14 +3133,39 @@ function _escManoUna(g, e, pg, ctx, dibujar){
     tramo(yB, n1, yB === 0, S1, [-sd*t[0], -sd*t[1]]); rect(at(Ed, 0, sd*run1/2), A, run1);
     return S1;
   }
+  // Escalera PARALELA a la orilla, con descanso pegado en la llegada (y en la entrada
+  // si arranca en el 2do nivel). Se acomoda para caber en la orilla.
+  const nH = N - 1, run = nH*H;
+  function paralela(pgP, sdP, yB, conEntrada){
+    {
+      const ed = pgP.edge, lo = Math.min(-A/2, -sdP*(A + run) - A/2), hi = Math.max(A/2, -sdP*(A + run) + A/2);
+      if(ed.b - ed.a >= hi - lo){
+        pgP.c = Math.max(ed.a - lo, Math.min(ed.b - hi, pgP.c));
+        pgP.P = ed.ax === 'x' ? [ed.fijo, pgP.c] : [pgP.c, ed.fijo];
+      }
+    }
+    const P0 = pgP.P, td = [t[0]*sdP, t[1]*sdP];
+    const Cl = at(P0, -A/2, 0), S = at(Cl, 0, -sdP*(A/2 + run)), Ce = at(Cl, 0, -sdP*(A + run));
+    const lt = sdP > 0 ? 't+' : 't-', ltN = sdP > 0 ? 't-' : 't+';
+    desc(Cl, yB + yN, ['n-', lt], true);
+    tramo(yB, nH, yB === 0, S, td); rect(at(Cl, 0, -sdP*(A/2 + run/2)), A, run);
+    ops.push({nv: Math.round((yB + yN)/yN), ax: pgP.edge.ax, fijo: pgP.edge.fijo, a: pgP.c - A/2, b: pgP.c + A/2});
+    if(conEntrada){
+      desc(Ce, yB, ['n-', ltN], true);
+      ops.push({nv: Math.round(yB/yN), ax: pgP.edge.ax, fijo: pgP.edge.fijo, a: pgP.c - sdP*(A + run) - A/2, b: pgP.c - sdP*(A + run) + A/2});
+    }
+  }
   if(niv === 1){
-    // De FRENTE a la orilla y SIN descanso al final: el ultimo peralte llega
-    // directo al piso de la pasarela (Isaac, 7 dic 2026).
-    if(e.tipo !== 'L'){
-      const P0 = pg.P, nH = N - 1, run = nH*H, S = at(P0, -run, 0);
+    if(e.tipo !== 'L' && e.modo === 'paralela'){
+      // Del piso al 2do nivel PEGADA a la orilla, llega por un descanso (como PS-3)
+      paralela(pg, sd, 0, false);
+    } else if(e.tipo !== 'L'){
+      // De FRENTE a la orilla y SIN descanso al final: el ultimo peralte llega
+      // directo al piso de la pasarela (Isaac, 7 dic 2026).
+      const P0 = pg.P, S = at(P0, -run, 0);
       tramo(0, nH, true, S, n); rect(at(P0, -run/2, 0), run, A);
-    } else enL(0);
-    abre(1, pg.c);
+      abre(1, pg.c);
+    } else { enL(0); abre(1, pg.c); }
   } else if(e.tipo === 'L'){
     // 2do -> 3er en L: igual que la del piso pero arrancando en el 2do nivel, con
     // su descanso de arranque. Donde pase por el rack se le quitan niveles con el
@@ -3147,32 +3173,41 @@ function _escManoUna(g, e, pg, ctx, dibujar){
     const S1 = enL(yN);
     desc(at(S1, 0, sd*A/2), yN, [], false);
     abre(2, pg.c);
+  } else if(e.modo === 'encima'){
+    // ENCIMA de una escalera del piso al 2do nivel pegada a la orilla (la mas
+    // cercana de la lista): mismo carril, sube del 2do al 3er. NO trae otra
+    // escalera abajo: la de abajo es la que ya esta en la lista (Isaac, 8 dic 2026).
+    let base = null, dMin = Infinity;
+    (ctx.lista || []).forEach(o => {
+      if(o === e || Math.min(o.nivel || 1, ctx.nNiv) !== 1 || o.tipo === 'L' || o.modo !== 'paralela') return;
+      const d = Math.hypot(o.x - e.x, o.z - e.z); if(d < dMin){ dMin = d; base = o; }
+    });
+    if(!base){ return {ops, rects, bb: null, sinBase: true}; }
+    const pgB = _escManoPegar(base, ctx.E);
+    // misma acomodada que la de abajo, para quedar exactamente encima
+    const sdB = base.lado === -1 ? -1 : 1;
+    const ed = pgB.edge, lo = Math.min(-A/2, -sdB*(A + run) - A/2), hi = Math.max(A/2, -sdB*(A + run) + A/2);
+    if(ed.b - ed.a >= hi - lo){ pgB.c = Math.max(ed.a - lo, Math.min(ed.b - hi, pgB.c)); pgB.P = ed.ax === 'x' ? [ed.fijo, pgB.c] : [pgB.c, ed.fijo]; }
+    // los ejes n/t de 'at' son los de esta escalera: se usan los de la base
+    pg.n = pgB.n; pg.t = pgB.t; pg.edge = pgB.edge; pg.c = pgB.c; pg.P = pgB.P;
+    const n2 = pgB.n, t2 = pgB.t;
+    const at2 = (o, a2, b2) => [o[0] + n2[0]*a2 + t2[0]*b2, o[1] + n2[1]*a2 + t2[1]*b2];
+    const td = [t2[0]*sdB, t2[1]*sdB];
+    const Cl = at2(pgB.P, -A/2, 0), S = at2(Cl, 0, -sdB*(A/2 + run)), Ce = at2(Cl, 0, -sdB*(A + run));
+    const lt = sdB > 0 ? 't+' : 't-', ltN = sdB > 0 ? 't-' : 't+';
+    if(dibujar){
+      _escManoDescanso(g, Cl, n2, t2, 2*yN, mv, ['n-', lt], true);
+      _escManoPoner(g, _escManoTramo(yN, nH, P, mv, false), S, td);
+      _escManoDescanso(g, Ce, n2, t2, yN, mv, ['n-', ltN], true);
+    }
+    const rr = (C, ln, ltt) => rects.push({cx: C[0], cz: C[1], w: Math.abs(n2[0])*ln + Math.abs(t2[0])*ltt, d: Math.abs(n2[1])*ln + Math.abs(t2[1])*ltt});
+    rr(Cl, A, A); rr(Ce, A, A); rr(at2(Cl, 0, -sdB*(A/2 + run/2)), A, run);
+    ops.push({nv: 2, ax: ed.ax, fijo: ed.fijo, a: pgB.c - A/2, b: pgB.c + A/2});
+    ops.push({nv: 1, ax: ed.ax, fijo: ed.fijo, a: pgB.c - sdB*(A + run) - A/2, b: pgB.c - sdB*(A + run) + A/2});
   } else {
-    // 2do -> 3er nivel: corre PEGADA a la orilla (paralela). Se sube desde el piso
-    // del 2do nivel por un descanso y se llega al 3er por otro descanso, los dos
-    // pegados a la orilla (marco sin diagonales / barandal abierto ahi).
-    // 'encima' = ademas lleva debajo la del piso al 2do nivel, como la PS-3.
-    const nH = N - 1, run = nH*H;
-    // Que quepa entera en la orilla: llegada y entrada dentro del largo de la orilla
-    {
-      const ed = pg.edge, lo = Math.min(-A/2, -sd*(A + run) - A/2), hi = Math.max(A/2, -sd*(A + run) + A/2);
-      if(ed.b - ed.a >= hi - lo){
-        pg.c = Math.max(ed.a - lo, Math.min(ed.b - hi, pg.c));
-        pg.P = ed.ax === 'x' ? [ed.fijo, pg.c] : [pg.c, ed.fijo];
-      }
-    }
-    const P0 = pg.P, td = [t[0]*sd, t[1]*sd];
-    const Cl = at(P0, -A/2, 0), S = at(Cl, 0, -sd*(A/2 + run)), Ce = at(Cl, 0, -sd*(A + run));
-    const lt = sd > 0 ? 't+' : 't-', ltN = sd > 0 ? 't-' : 't+';
-    desc(Cl, 2*yN, ['n-', lt], true);
-    tramo(yN, nH, false, S, td); rect(at(Cl, 0, -sd*(A/2 + run/2)), A, run);
-    desc(Ce, yN, ['n-', ltN], true);
-    abre(2, pg.c); abre(1, pg.c - sd*(A + run));
-    if(e.modo === 'encima'){
-      tramo(0, nH, true, S, td);
-      if(dibujar) _escManoDescanso(g, Cl, n, t, yN, mv, ['n-', lt], true);
-      abre(1, pg.c);
-    }
+    // 2do -> 3er nivel PEGADA a la orilla, sola: entra por un descanso en el 2do
+    // nivel y llega por otro en el 3er (marco sin diagonales / barandal abierto).
+    paralela(pg, sd, yN, true);
   }
   const xs = [], zs = [];
   rects.forEach(q => { xs.push(q.cx - q.w/2, q.cx + q.w/2); zs.push(q.cz - q.d/2, q.cz + q.d/2); });
@@ -3186,6 +3221,7 @@ function _escManoSombra(g, e){
   const em = g.userData.escMano; if(!em || !em.orillas.length) return;
   const pg = _escManoPegar(e, em.orillas); if(!pg) return;
   const r = _escManoUna(g, e, pg, em.ctx, false);
+  if(!r.rects.length) return;
   const s = new THREE.Group(); s.renderOrder = 999;
   r.rects.forEach(q => { const m = box(Math.max(q.w, 0.05), 0.02, Math.max(q.d, 0.05), _matSombraEsc); m.position.set(q.cx, 0.08, q.cz); m.renderOrder = 999; s.add(m); });
   g.add(s); g.userData._sombra = s;
@@ -3774,12 +3810,12 @@ function bomPasarela(cfg, add, lineasInfo, bloqueRef){
   if(_ps4){
     // Escaleras a mano: una escalera por nivel que sube cada una, y 2 vigas de 48" por descanso
     const lista = (cfg.bloqueRef && Array.isArray(cfg.bloqueRef.esc)) ? cfg.bloqueRef.esc : [];
-    // Cada tramo sube un nivel; la 2do->3er 'encima' trae ademas la de abajo.
+    // Cada renglon es un tramo que sube un nivel.
     const _n2 = e => Math.min(e.nivel || 1, nNiveles) === 2;
-    const nEsc = lista.reduce((a, e) => a + (_n2(e) && e.tipo !== 'L' && e.modo === 'encima' ? 2 : 1), 0);
+    const nEsc = lista.length;   // cada renglon es UN tramo (encima ya no trae otra abajo)
     if(nEsc) add(PASARELA_ESCALERAS[cfg.pasarela.alturaIn] || PASARELA_ESCALERAS[96], nEsc);
-    // Descansos: de frente recta 0, en L 1; pegada a la orilla 2, encima 3
-    const nDesc = lista.reduce((a, e) => a + (_n2(e) ? (e.tipo === 'L' ? 2 : (e.modo === 'encima' ? 3 : 2)) : (e.tipo === 'L' ? 1 : 0)), 0);
+    // Descansos: de frente 0; L 1 (2 si arranca en el 2do); paralela del piso 1; 2do->3er pegada o encima 2
+    const nDesc = lista.reduce((a, e) => a + (e.tipo === 'L' ? (_n2(e) ? 2 : 1) : (_n2(e) ? 2 : (e.modo === 'paralela' ? 1 : 0))), 0);
     if(nDesc) add(skuVigaCorredor(cfg), 2*nDesc);
   }
   // El piso del pasillo se apoya directo en las vigas de carga de los racks (naranjas).
@@ -4461,7 +4497,7 @@ function _bloquesNormEn(bloques, lineas){
     esc: (b && Array.isArray(b.esc)) ? b.esc.filter(e => e && isFinite(Number(e.x)) && isFinite(Number(e.z)))
            .map(e => ({x: +Number(e.x).toFixed(3), z: +Number(e.z).toFixed(3), tipo: e.tipo === 'L' ? 'L' : 'recta',
                        lado: Number(e.lado) === -1 ? -1 : 1, nivel: Math.max(1, Math.min(2, parseInt(e.nivel) || 1)),
-                       modo: e.modo === 'encima' ? 'encima' : 'orilla'})) : []
+                       modo: ['paralela', 'orilla', 'encima'].indexOf(e.modo) >= 0 ? e.modo : undefined})) : []
   }));
   const n = bs.length;
   (lineas || []).forEach(l => { if(_bloqueDe(l) >= n) l.bloque = 0; });
@@ -11561,12 +11597,14 @@ function _escManoUI(){
         + '<b style="min-width:22px">E' + k + '</b>' + (bs.length > 1 ? '<span style="color:#888">' + String.fromCharCode(65 + iB) + '</span>' : '')
         + (niv2 ? '<select onchange="_escManoSet(\'' + sis + '\',' + iB + ',' + iE + ',\'nivel\',+this.value)" style="font-size:11px"><option value="1"' + ((e.nivel || 1) === 1 ? ' selected' : '') + '>Piso → 2do nivel</option><option value="2"' + (e.nivel === 2 ? ' selected' : '') + '>2do → 3er nivel</option></select>' : '')
         + '<select onchange="_escManoSet(\'' + sis + '\',' + iB + ',' + iE + ',\'tipo\',this.value)" style="font-size:11px"><option value="recta"' + (e.tipo !== 'L' ? ' selected' : '') + '>Recta</option><option value="L"' + (e.tipo === 'L' ? ' selected' : '') + '>En L</option></select>'
+        + ((e.tipo !== 'L' && !(niv2 && e.nivel === 2))
+            ? '<select onchange="_escManoSet(\'' + sis + '\',' + iB + ',' + iE + ',\'modo\',this.value)" style="font-size:11px"><option value=""' + (e.modo !== 'paralela' ? ' selected' : '') + '>De frente</option><option value="paralela"' + (e.modo === 'paralela' ? ' selected' : '') + '>Pegada a la orilla</option></select>' : '')
         + ((niv2 && e.nivel === 2 && e.tipo !== 'L')
-            ? '<select onchange="_escManoSet(\'' + sis + '\',' + iB + ',' + iE + ',\'modo\',this.value)" style="font-size:11px"><option value="orilla"' + (e.modo !== 'encima' ? ' selected' : '') + '>Pegada a la orilla</option><option value="encima"' + (e.modo === 'encima' ? ' selected' : '') + '>Encima de la 1 (incluye la de abajo)</option></select>' : '')
-        + ((e.tipo === 'L' || (niv2 && e.nivel === 2)) ? '<button onclick="_escManoSet(\'' + sis + '\',' + iB + ',' + iE + ',\'lado\',' + (-(e.lado || 1)) + ')" title="' + (e.tipo === 'L' ? 'Voltear la vuelta de la L' : 'Cambiar hacia qué lado sube') + '" style="font-size:11px">↔</button>' : '')
+            ? '<select onchange="_escManoSet(\'' + sis + '\',' + iB + ',' + iE + ',\'modo\',this.value)" style="font-size:11px"><option value="orilla"' + (e.modo !== 'encima' ? ' selected' : '') + '>Pegada a la orilla</option><option value="encima"' + (e.modo === 'encima' ? ' selected' : '') + '>Encima de la de abajo</option></select>' : '')
+        + ((e.tipo === 'L' || (e.modo === 'paralela' && !(niv2 && e.nivel === 2)) || (niv2 && e.nivel === 2 && e.modo !== 'encima')) ? '<button onclick="_escManoSet(\'' + sis + '\',' + iB + ',' + iE + ',\'lado\',' + (-(e.lado || 1)) + ')" title="' + (e.tipo === 'L' ? 'Voltear la vuelta de la L' : 'Cambiar hacia qué lado sube') + '" style="font-size:11px">↔</button>' : '')
         + ((niv2 && e.nivel === 2 && e.tipo === 'L') ? '<span style="color:#8a5a00;font-size:10.5px">Donde pase por el rack, quítale niveles con el hueco de escalera.</span>' : '')
         + '<button onclick="_escManoQuitar(\'' + sis + '\',' + iB + ',' + iE + ')" title="Quitar" style="font-size:11px;color:#c62828">🗑</button>'
-        + (mal ? '<span style="color:#c62828">⚠ no llega a ningún piso</span>' : '')
+        + (mal ? '<span style="color:#c62828">' + (inf.sinBase ? '⚠ pon primero una "Piso → 2do nivel" Recta pegada a la orilla; esta se sube encima de ella' : '⚠ no llega a ningún piso') + '</span>' : '')
         + '</div>';
     }));
     box.innerHTML = '<div style="margin-top:6px;padding:8px;border:1px dashed #DA6635;border-radius:8px;background:#fff8f4">'
