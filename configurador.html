@@ -787,7 +787,7 @@ const CAB = {alto:1.41, ancho:1.00, fondo:0.46, pilar:'141', anchoCm:100};
 // 9 nov 2026: botas, protectores, mallas, sujeciones y topes de tarima pasaron a sistema
 // ACCESORIOS con SKU ACC- (en ISA-OS y en la nube el mismo dia). Por eso cargarPrecios
 // tambien baja ACCESORIOS: sin eso esas piezas se quedan sin precio.
-const CFG_VERSION = '2026.12.07.06';
+const CFG_VERSION = '2026.12.08.01';
 // Se pinta aqui mismo, no en el init: asi el sello sale aunque algo mas truene
 // despues, que es justo cuando mas se necesita saber que version se esta viendo.
 try{ var _cfgVerEl = document.getElementById('cfgVer'); if(_cfgVerEl) _cfgVerEl.textContent = 'v' + CFG_VERSION; }catch(e){}
@@ -3056,7 +3056,10 @@ function _escManoPoner(g, tr, S, d){
   tr.position.set(S[0] - lz[0]*ESC_MANO_A/2, 0, S[1] - lz[1]*ESC_MANO_A/2);
   g.add(tr);
 }
-function _escManoDescanso(g, C, n, t, y, matViga, abiertos){
+// pegado = el descanso esta junto a la orilla de la pasarela: del lado del marco que
+// ya existe NO lleva puntal, solo una viga al marco; los puntales van solo afuera
+// (Isaac, 8 dic 2026).
+function _escManoDescanso(g, C, n, t, y, matViga, abiertos, pegado){
   const A = ESC_MANO_A, W = ESC_MANO_A, hB = 0.90;
   const at = (a, b) => [C[0] + n[0]*a + t[0]*b, C[1] + n[1]*a + t[1]*b];
   const pl = box(Math.abs(n[0])*A + Math.abs(t[0])*W, 0.035, Math.abs(n[1])*A + Math.abs(t[1])*W, matPisoPas);
@@ -3065,7 +3068,11 @@ function _escManoDescanso(g, C, n, t, y, matViga, abiertos){
     const q = at(0, b), vg = box(Math.abs(n[0])*A + 0.03, 0.10, Math.abs(n[1])*A + 0.03, matViga);
     vg.position.set(q[0], y - 0.085, q[1]); g.add(vg);
   });
-  [[-1, -1], [-1, 1], [1, -1], [1, 1]].forEach(([sa, sb]) => {
+  if(pegado){
+    const q = at(A/2 - 0.03, 0), vg = box(Math.abs(t[0])*W + Math.abs(n[0])*0.065, 0.10, Math.abs(t[1])*W + Math.abs(n[1])*0.065, matViga);
+    vg.position.set(q[0], y - 0.085, q[1]); g.add(vg);
+  }
+  (pegado ? [[-1, -1], [-1, 1]] : [[-1, -1], [-1, 1], [1, -1], [1, 1]]).forEach(([sa, sb]) => {
     const q = at(sa*(A/2 - 0.04), sb*(W/2 - 0.04));
     const po = box(0.076, y - 0.035, 0.076, matMarcoSel); po.position.set(q[0], (y - 0.035)/2, q[1]); g.add(po);
     const pi = box(0.16, 0.012, 0.16, (typeof matPieSel !== 'undefined' ? matPieSel : matMarcoSel)); pi.position.set(q[0], 0.006, q[1]); g.add(pi);
@@ -3135,14 +3142,14 @@ function _escManoArmar(g, cfg, geo, matViga){
       const S = at(Cl, 0, -sd*(A/2 + run));                            // arranque del tramo
       const Ce = at(Cl, 0, -sd*(A + run));                             // descanso de entrada (2do nivel)
       const lt = sd > 0 ? 't+' : 't-', ltN = sd > 0 ? 't-' : 't+';
-      _escManoDescanso(g, Cl, n, t, 2*yN, matViga, ['n-', lt]);
+      _escManoDescanso(g, Cl, n, t, 2*yN, matViga, ['n-', lt], true);
       _escManoPoner(g, _escManoTramo(yN, nH, P, matViga, false), S, td);
-      _escManoDescanso(g, Ce, n, t, yN, matViga, ['n-', ltN]);
+      _escManoDescanso(g, Ce, n, t, yN, matViga, ['n-', ltN], true);
       abre(2, pg.c); abre(1, pg.c - sd*(A + run));
       if(e.modo === 'encima'){
         // La de abajo, del piso al 2do nivel, en el mismo carril y llegando al mismo lugar
         _escManoPoner(g, _escManoTramo(0, nH, P, matViga, true), S, td);
-        _escManoDescanso(g, Cl, n, t, yN, matViga, ['n-', lt]);
+        _escManoDescanso(g, Cl, n, t, yN, matViga, ['n-', lt], true);
         abre(1, pg.c);
       }
       [Cl, Ce].forEach(C => pts.push(at(C, -A/2, -A/2), at(C, A/2, A/2), at(C, -A/2, A/2), at(C, A/2, -A/2)));
