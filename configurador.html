@@ -787,7 +787,7 @@ const CAB = {alto:1.41, ancho:1.00, fondo:0.46, pilar:'141', anchoCm:100};
 // 9 nov 2026: botas, protectores, mallas, sujeciones y topes de tarima pasaron a sistema
 // ACCESORIOS con SKU ACC- (en ISA-OS y en la nube el mismo dia). Por eso cargarPrecios
 // tambien baja ACCESORIOS: sin eso esas piezas se quedan sin precio.
-const CFG_VERSION = '2026.12.08.05';
+const CFG_VERSION = '2026.12.08.06';
 // Se pinta aqui mismo, no en el init: asi el sello sale aunque algo mas truene
 // despues, que es justo cuando mas se necesita saber que version se esta viendo.
 try{ var _cfgVerEl = document.getElementById('cfgVer'); if(_cfgVerEl) _cfgVerEl.textContent = 'v' + CFG_VERSION; }catch(e){}
@@ -3177,10 +3177,11 @@ function _escManoUna(g, e, pg, ctx, dibujar){
     } else { enL(0); abre(1, pg.c); }
   } else if(e.tipo === 'L'){
     // 2do -> 3er en L: igual que la del piso pero arrancando en el 2do nivel, con
-    // su descanso de arranque. Donde pase por el rack se le quitan niveles con el
+    // sin descanso de arranque (va sobre el piso). Donde pase por el rack se le quitan niveles con el
     // hueco de escalera (Isaac, 8 dic 2026).
     const S1 = enL(yN);
-    desc(at(S1, 0, sd*A/2), yN, [], false);
+    // Sin descanso inicial: arranca sobre el piso del 2do nivel, igual que la del
+    // piso al 2do (Isaac, 8 dic 2026).
     abre(2, pg.c);
   } else if(e.modo === 'encima'){
     // ENCIMA de una escalera del piso al 2do nivel pegada a la orilla (la mas
@@ -3254,7 +3255,6 @@ function _escManoPasillo(g, e, pz, ctx, dibujar){
       _escManoPoner(g, t2, [xs2, zc], [sd, 0]);
       _escManoDescanso(g, [xDc, zc], [sd, 0], [0, 1], yD, mv, ['n-', vu > 0 ? 't-' : 't+']);
       _escManoPoner(g, _escManoTramo(yB, n1, P, mv, niv === 1), [xDc, zc + vu*(A/2 + run1)], [0, -vu]);
-      if(niv > 1) _escManoDescanso(g, [xDc, zc + vu*(A + run1)], [sd, 0], [0, 1], yB, mv, []);
       const yH = yB + yN, hB = 0.90;
       [pz.z0 + 0.03, pz.z1 - 0.03].forEach(zP => { const po = box(0.035, hB, 0.035, matRejillaBarra); po.position.set(x0, yH + hB/2, zP); g.add(po); });
       [hB, hB*0.55].forEach(h => { const tb = box(0.032, 0.032, ancho - 0.06, matRejillaBarra); tb.position.set(x0, yH + h, zc); g.add(tb); });
@@ -3263,7 +3263,7 @@ function _escManoPasillo(g, e, pz, ctx, dibujar){
     huecos.push({pz: zc, nv: niv, a, b});
     rects.push({cx: (xs2 + xe)/2, cz: zc, w: run2, d: Ae}, {cx: xDc, cz: zc, w: A, d: A},
                {cx: xDc, cz: zc + vu*(A/2 + run1/2), w: A, d: run1});
-    const zFar = zc + vu*(A/2 + run1 + (niv > 1 ? A : 0));
+    const zFar = zc + vu*(A/2 + run1);
     return {huecos, rects, bb: [a, Math.min(pz.z0, zFar), b, Math.max(pz.z1, zFar)]};
   }
   // arranque: centrado en el punto y que quepa en el largo del pasillo
@@ -3902,8 +3902,8 @@ function bomPasarela(cfg, add, lineasInfo, bloqueRef){
     const _n2 = e => Math.min(e.nivel || 1, nNiveles) === 2;
     const nEsc = lista.length;   // cada renglon es UN tramo (encima ya no trae otra abajo)
     if(nEsc) add(PASARELA_ESCALERAS[cfg.pasarela.alturaIn] || PASARELA_ESCALERAS[96], nEsc);
-    // Descansos: de frente 0; L 1 (2 si arranca en el 2do); paralela del piso 1; 2do->3er pegada o encima 2
-    const nDesc = lista.reduce((a, e) => a + (e.tipo === 'L' ? (_n2(e) ? 2 : 1) : (_n2(e) ? 2 : (e.modo === 'paralela' ? 1 : 0))), 0);
+    // Descansos: de frente 0; L 1 (la vuelta); paralela del piso 1; 2do->3er pegada o encima 2
+    const nDesc = lista.reduce((a, e) => a + (e.tipo === 'L' ? 1 : (_n2(e) ? 2 : (e.modo === 'paralela' ? 1 : 0))), 0);
     if(nDesc) add(skuVigaCorredor(cfg), 2*nDesc);
   }
   // El piso del pasillo se apoya directo en las vigas de carga de los racks (naranjas).
