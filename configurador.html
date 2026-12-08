@@ -787,7 +787,7 @@ const CAB = {alto:1.41, ancho:1.00, fondo:0.46, pilar:'141', anchoCm:100};
 // 9 nov 2026: botas, protectores, mallas, sujeciones y topes de tarima pasaron a sistema
 // ACCESORIOS con SKU ACC- (en ISA-OS y en la nube el mismo dia). Por eso cargarPrecios
 // tambien baja ACCESORIOS: sin eso esas piezas se quedan sin precio.
-const CFG_VERSION = '2026.12.08.03';
+const CFG_VERSION = '2026.12.08.04';
 // Se pinta aqui mismo, no en el init: asi el sello sale aunque algo mas truene
 // despues, que es justo cuando mas se necesita saber que version se esta viendo.
 try{ var _cfgVerEl = document.getElementById('cfgVer'); if(_cfgVerEl) _cfgVerEl.textContent = 'v' + CFG_VERSION; }catch(e){}
@@ -3096,9 +3096,18 @@ function _escManoArmar(g, cfg, geo, matViga){
   const yN = cfg.pasarela.alturaM, nNiv = cfg.pasarela.niveles || 1;
   // Cada tramo sube UN nivel: piso -> 2do nivel (pasarela 1) o 2do -> 3er (pasarela 2).
   const N = Math.max(2, Math.round(cfg.pasarela.alturaIn/8));
-  const ctx = {N, P: yN/N, yN, nNiv, matViga, lista, E};
+  const ctx = {N, P: yN/N, yN, nNiv, matViga, lista, E, pasillos: geo.pasillos || []};
+  out.huecos = [];
   g.userData.escMano = {orillas: E, info: out.info, sis: _pasEsPicking() ? 'picking' : 'selectivo', ctx};
   lista.forEach((e, i) => {
+    const pz = _escManoEnPasillo(e, ctx);
+    if(pz){
+      const r = _escManoPasillo(g, e, pz, ctx, true);
+      if(!r){ out.info.push({i, ok: false, angosto: true}); return; }
+      r.huecos.forEach(h => out.huecos.push(h));
+      out.info.push({i, ok: true, bb: r.bb});
+      return;
+    }
     const pg = E.length ? _escManoPegar(e, E) : null;
     if(!pg){ out.info.push({i, ok: false}); return; }
     const r = _escManoUna(g, e, pg, ctx, true);
@@ -3213,14 +3222,52 @@ function _escManoUna(g, e, pg, ctx, dibujar){
   rects.forEach(q => { xs.push(q.cx - q.w/2, q.cx + q.w/2); zs.push(q.cz - q.d/2, q.cz + q.d/2); });
   return {ops, rects, bb: [Math.min(...xs), Math.min(...zs), Math.max(...xs), Math.max(...zs)]};
 }
+// DENTRO DEL PASILLO (Isaac, 8 dic 2026): si el punto cae dentro de un pasillo entre
+// filas, la escalera sube a lo LARGO del pasillo y llega al piso de la pasarela por un
+// hueco en ese piso (con barandal en la punta del hueco). ↔ cambia hacia donde sube.
+function _escManoEnPasillo(e, ctx){
+  return (ctx.pasillos || []).find(p => e.x > p.x0 + 0.2 && e.x < p.x1 - 0.2 && e.z > p.z0 && e.z < p.z1) || null;
+}
+function _escManoPasillo(g, e, pz, ctx, dibujar){
+  const A = ESC_MANO_A, H = ESC_MANO_HUELLA, N = ctx.N, P = ctx.P, yN = ctx.yN, mv = ctx.matViga;
+  const ancho = pz.z1 - pz.z0;
+  const Ae = Math.min(A, ancho - 0.10);              // la escalera cabe en el pasillo
+  if(Ae < 0.60) return null;
+  const niv = Math.min(e.nivel || 1, ctx.nNiv), yB = (niv - 1)*yN, nH = N - 1, run = nH*H;
+  if(pz.x1 - pz.x0 < run + 0.4) return null;
+  const sd = e.lado === -1 ? -1 : 1, zc = (pz.z0 + pz.z1)/2;
+  // arranque: centrado en el punto y que quepa en el largo del pasillo
+  let xs = e.x - sd*run/2;
+  const lo = sd > 0 ? pz.x0 + 0.1 : pz.x0 + 0.1 + run, hi = sd > 0 ? pz.x1 - 0.1 - run : pz.x1 - 0.1;
+  xs = Math.max(lo, Math.min(hi, xs));
+  const xe = xs + sd*run;
+  if(dibujar){
+    const tr = _escManoTramo(yB, nH, P, mv, niv === 1);
+    // el tramo se arma con ancho A: se escala al ancho del pasillo si es menor
+    if(Ae < A) tr.scale.z = Ae/A;
+    const th = sd > 0 ? 0 : Math.PI;
+    tr.rotation.y = th;
+    tr.position.set(xs, 0, zc + (sd > 0 ? -Ae/2 : Ae/2));
+    g.add(tr);
+    // barandal en la punta del hueco (donde se acabaria el piso)
+    const yH = yB + yN, hB = 0.90;
+    [pz.z0 + 0.03, pz.z1 - 0.03].forEach(zP => { const po = box(0.035, hB, 0.035, matRejillaBarra); po.position.set(xs, yH + hB/2, zP); g.add(po); });
+    [hB, hB*0.55].forEach(h => { const tb = box(0.032, 0.032, ancho - 0.06, matRejillaBarra); tb.position.set(xs, yH + h, zc); g.add(tb); });
+  }
+  const a = Math.min(xs, xe), b = Math.max(xs, xe);
+  return {huecos: [{pz: zc, nv: niv, a, b}], rects: [{cx: (a + b)/2, cz: zc, w: b - a, d: Ae}], bb: [a, pz.z0, b, pz.z1]};
+}
 // SOMBRA en la planta: donde quedaria la escalera mientras la colocas o la arrastras.
 const _matSombraEsc = new THREE.MeshBasicMaterial({color: 0xDA6635, transparent: true, opacity: 0.45, depthTest: false});
 function _escManoSombra(g, e){
   if(g.userData._sombra){ g.remove(g.userData._sombra); g.userData._sombra.traverse(o => { if(o.geometry) o.geometry.dispose(); }); g.userData._sombra = null; }
   if(!e) return;
-  const em = g.userData.escMano; if(!em || !em.orillas.length) return;
-  const pg = _escManoPegar(e, em.orillas); if(!pg) return;
-  const r = _escManoUna(g, e, pg, em.ctx, false);
+  const em = g.userData.escMano; if(!em) return;
+  const pz = _escManoEnPasillo(e, em.ctx);
+  let r;
+  if(pz) r = _escManoPasillo(g, e, pz, em.ctx, false);
+  else { if(!em.orillas.length) return; const pg = _escManoPegar(e, em.orillas); if(!pg) return; r = _escManoUna(g, e, pg, em.ctx, false); }
+  if(!r) return;
   if(!r.rects.length) return;
   const s = new THREE.Group(); s.renderOrder = 999;
   r.rects.forEach(q => { const m = box(Math.max(q.w, 0.05), 0.02, Math.max(q.d, 0.05), _matSombraEsc); m.position.set(q.cx, 0.08, q.cz); m.renderOrder = 999; s.add(m); });
@@ -3270,16 +3317,27 @@ function dibujarPasarelaExterior(cfg, pasillosInfo, xInicio, matVigaLocal){
   const _ps4Res = _ps4 ? _escManoArmar(grupo, cfg, {
       corredor: (escActiva && acc) ? {xInt: xCorInt, xExt: xCorExt, zFondo, zFrente, dir} : null,
       pasillos: pasillosInfo.map(p => ({x0: xInicio, x1: xInicio + p.largoM, z0: p.zCentro - cfg.pasilloM/2, z1: p.zCentro + cfg.pasilloM/2}))
-    }, matVigaLocal) : {ops: []};
+    }, matVigaLocal) : {ops: [], huecos: []};
   const _ops = _ps4Res.ops;
 
   for(let nv=1; nv<=nNiveles; nv++){
     const yPas = yNivel * nv;
     pasillosInfo.forEach((p, idxP) => {
       const largoPiso = p.largoM;
-      const piso = box(largoPiso, grosorPiso, cfg.pasilloM, matPisoPas);
-      piso.position.set(xInicio + largoPiso/2, yPas, p.zCentro);
-      grupo.add(piso);
+      // PS-4: el piso se corta donde sube una escalera dentro del pasillo
+      let _segs = [[xInicio, xInicio + largoPiso]];
+      (_ps4Res.huecos || []).forEach(h => {
+        if(h.nv !== nv || Math.abs(h.pz - p.zCentro) > 0.05) return;
+        _segs = _segs.reduce((acc, [x0, x1]) => {
+          if(x1 <= h.a || x0 >= h.b) acc.push([x0, x1]);
+          else { if(h.a - x0 > 0.05) acc.push([x0, h.a]); if(x1 - h.b > 0.05) acc.push([h.b, x1]); }
+          return acc; }, []);
+      });
+      _segs.forEach(([x0, x1]) => {
+        const piso = box(x1 - x0, grosorPiso, cfg.pasilloM, matPisoPas);
+        piso.position.set((x0 + x1)/2, yPas, p.zCentro);
+        grupo.add(piso);
+      });
       // Piso apoyado directo en las vigas de carga de los racks (naranjas), sin vigas extra
       // de 48" cruzando el pasillo. Referencia: proyecto real del cliente (imagen SketchUp).
       // Barandal en el extremo del pasillo, cruzando de un rack al otro: ese es
@@ -11601,15 +11659,15 @@ function _escManoUI(){
             ? '<select onchange="_escManoSet(\'' + sis + '\',' + iB + ',' + iE + ',\'modo\',this.value)" style="font-size:11px"><option value=""' + (e.modo !== 'paralela' ? ' selected' : '') + '>De frente</option><option value="paralela"' + (e.modo === 'paralela' ? ' selected' : '') + '>Pegada a la orilla</option></select>' : '')
         + ((niv2 && e.nivel === 2 && e.tipo !== 'L')
             ? '<select onchange="_escManoSet(\'' + sis + '\',' + iB + ',' + iE + ',\'modo\',this.value)" style="font-size:11px"><option value="orilla"' + (e.modo !== 'encima' ? ' selected' : '') + '>Pegada a la orilla</option><option value="encima"' + (e.modo === 'encima' ? ' selected' : '') + '>Encima de la de abajo</option></select>' : '')
-        + ((e.tipo === 'L' || (e.modo === 'paralela' && !(niv2 && e.nivel === 2)) || (niv2 && e.nivel === 2 && e.modo !== 'encima')) ? '<button onclick="_escManoSet(\'' + sis + '\',' + iB + ',' + iE + ',\'lado\',' + (-(e.lado || 1)) + ')" title="' + (e.tipo === 'L' ? 'Voltear la vuelta de la L' : 'Cambiar hacia qué lado sube') + '" style="font-size:11px">↔</button>' : '')
+        + ((e.modo !== 'encima' || !(niv2 && e.nivel === 2)) ? '<button onclick="_escManoSet(\'' + sis + '\',' + iB + ',' + iE + ',\'lado\',' + (-(e.lado || 1)) + ')" title="' + (e.tipo === 'L' ? 'Voltear la vuelta de la L' : 'Cambiar hacia qué lado sube (pegada a la orilla o dentro del pasillo)') + '" style="font-size:11px">↔</button>' : '')
         + ((niv2 && e.nivel === 2 && e.tipo === 'L') ? '<span style="color:#8a5a00;font-size:10.5px">Donde pase por el rack, quítale niveles con el hueco de escalera.</span>' : '')
         + '<button onclick="_escManoQuitar(\'' + sis + '\',' + iB + ',' + iE + ')" title="Quitar" style="font-size:11px;color:#c62828">🗑</button>'
-        + (mal ? '<span style="color:#c62828">' + (inf.sinBase ? '⚠ pon primero una "Piso → 2do nivel" Recta pegada a la orilla; esta se sube encima de ella' : '⚠ no llega a ningún piso') + '</span>' : '')
+        + (mal ? '<span style="color:#c62828">' + (inf.angosto ? '⚠ no cabe en ese pasillo (muy angosto o muy corto)' : inf.sinBase ? '⚠ pon primero una "Piso → 2do nivel" Recta pegada a la orilla; esta se sube encima de ella' : '⚠ no llega a ningún piso') + '</span>' : '')
         + '</div>';
     }));
     box.innerHTML = '<div style="margin-top:6px;padding:8px;border:1px dashed #DA6635;border-radius:8px;background:#fff8f4">'
       + '<div style="font-size:11px;font-weight:700;color:#B44E23;margin-bottom:4px">📍 Escaleras a mano</div>'
-      + '<div style="font-size:10.5px;color:#666;margin-bottom:6px">Arriba: "Escalera" elige de qué lado va el corredor ("Sin escalera" = sin corredor). En la vista en planta arrastra cada escalera; se pega sola a la orilla del corredor o a la punta de un pasillo.</div>'
+      + '<div style="font-size:10.5px;color:#666;margin-bottom:6px">Arriba: "Escalera" elige de qué lado va el corredor ("Sin escalera" = sin corredor). En la vista en planta arrastra cada escalera; se pega sola a la orilla del corredor o a la punta de un pasillo, o suéltala DENTRO de un pasillo para que suba a lo largo de él.</div>'
       + '<div style="display:flex;gap:6px;flex-wrap:wrap">'
       + '<button onclick="_escManoAgregar(\'' + sis + '\')" style="font-size:11px">+ Escalera</button>'
       + '<button onclick="_escManoModoColocar()" style="font-size:11px;' + (_escManoColocar ? 'background:#DA6635;color:#fff;border:1px solid #DA6635' : '') + '">' + (_escManoColocar ? '✓ Clic en la planta para poner' : '📍 Colocar con clic') + '</button>'
