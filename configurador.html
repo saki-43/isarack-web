@@ -787,7 +787,7 @@ const CAB = {alto:1.41, ancho:1.00, fondo:0.46, pilar:'141', anchoCm:100};
 // 9 nov 2026: botas, protectores, mallas, sujeciones y topes de tarima pasaron a sistema
 // ACCESORIOS con SKU ACC- (en ISA-OS y en la nube el mismo dia). Por eso cargarPrecios
 // tambien baja ACCESORIOS: sin eso esas piezas se quedan sin precio.
-const CFG_VERSION = '2026.12.08.08';
+const CFG_VERSION = '2026.12.08.09';
 // Se pinta aqui mismo, no en el init: asi el sello sale aunque algo mas truene
 // despues, que es justo cuando mas se necesita saber que version se esta viendo.
 try{ var _cfgVerEl = document.getElementById('cfgVer'); if(_cfgVerEl) _cfgVerEl.textContent = 'v' + CFG_VERSION; }catch(e){}
@@ -2274,8 +2274,10 @@ function getConfigPic(){
   const niveles = parseInt(document.getElementById('picNiveles').value);
   const cuerpos = parseInt(document.getElementById('picCuerpos').value);
   const pasilloM = _pasilloDe(document.getElementById('picPasillo'), 2.0);
-  // Vigas por modulo no aplica con pasarela (la pasarela pide claros parejos)
-  const _pasOnPic = lineasPicking.length > 1 && !!(document.getElementById('picChkPasarela') || {}).checked;
+  // Vigas por modulo no aplica con pasarela PS-1/PS-2 (claros parejos); con PS-3/PS-4 si.
+  const _modPasP = ((document.getElementById('picPasarelaModelo') || {}).value) || MODELO_PASARELA_DEF;
+  const _pasOnPic = lineasPicking.length > 1 && !!(document.getElementById('picChkPasarela') || {}).checked
+                    && _modPasP !== 'PS-3' && _modPasP !== 'PS-4';
   const lineas = lineasPicking.map(l => {
     const altoM = l.altoIn * IN_TO_M, fondoM = l.fondoIn * IN_TO_M, largoM = l.largoCm/100;
     const cuerposA = l.cuerpos;
@@ -6046,8 +6048,12 @@ function getConfigSel(){
   const cuerpos = parseInt(document.getElementById('selCuerpos').value);
   const filas = tipoFila==='doble' ? 2 : 1;
   const pasilloM = _pasilloDe(document.getElementById('selPasillo'), 3.5);
-  // Vigas por modulo no aplica con pasarela (ver _vigasModRaw)
-  const _pasOnSel = lineasAlmacen.length > 1 && !!(document.getElementById('selChkPasarela') || {}).checked;
+  // Vigas por modulo no aplica con pasarela PS-1/PS-2 (el ramal y la escalera interna
+  // piden claros parejos). Con PS-3 y PS-4 si: ahi la escalera no se mete al rack
+  // (Isaac, 8 dic 2026: modulo con viga de 48" en una pasarela a mano).
+  const _modPasS = ((document.getElementById('selPasarelaModelo') || {}).value) || MODELO_PASARELA_DEF;
+  const _pasOnSel = lineasAlmacen.length > 1 && !!(document.getElementById('selChkPasarela') || {}).checked
+                    && _modPasS !== 'PS-3' && _modPasS !== 'PS-4';
   const lineas = lineasAlmacen.map(l => {
     const vi = VIGAS_INFO[l.vigaSku] || VIGAS_INFO['SEL-0362'];
     // fondoM es el fondo TOTAL (marco + extension); fondoMarcoM solo el marco con diagonales
@@ -9482,7 +9488,14 @@ function calcularBomSelectivo(){
     // Marco extendido: 3 vigas por nivel (frente, intermedia y atras)
     const _vxN = _extIn(l) > 0 ? 3 : 2;
     const vigasNormales = _vxN * nivCarga - vigasPasarelaEspecial;
-    if(_pv) Object.keys(_pv).forEach(function(sk){ add(sk, _vxN * _pv[sk]); });
+    if(_pv){
+      // Las vigas especiales de pasarela reemplazan normales: se descuentan de la mas usada
+      let _resta = vigasPasarelaEspecial;
+      Object.keys(_pv).sort(function(a, b){ return _pv[b] - _pv[a]; }).forEach(function(sk){
+        const n = _vxN * _pv[sk], q = Math.min(n, _resta); _resta -= q;
+        if(n - q > 0) add(sk, n - q);
+      });
+    }
     else if(vigasNormales > 0) add(l.vigaSku, vigasNormales);
     if(vigasPasarelaEspecial > 0) add(VIGA_PASARELA_LADO_POR_LARGO[l.vigaIn] || VIGA_PASARELA_LADO, vigasPasarelaEspecial);
     add(ANCLA_STD_SEL, 4 * nMarcos);
