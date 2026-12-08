@@ -406,7 +406,10 @@ function calc(snap){
 
   // El ULTIMO peralte llega al piso de arriba: ahi ya no va huella, esa es la altura
   // final. Con 96" y peralte 8" son 12 peraltes y 11 huellas (Isaac, 7 dic 2026).
-  const desarrollo = esL ? (lower-1 + upper-1)*huella + descLen + descLenP : (escalones-1)*huella;
+  // Desarrollo de FABRICACION: incluye la punta de abajo (una huella antes del primer
+  // peralte, donde la diagonal toca el piso). Aunque el soldador la corte al final, el
+  // monten se corta con ella: 5 escalones = 6 espacios (Isaac, 8 dic 2026).
+  const desarrollo = esL ? (lower + upper-1)*huella + descLen + descLenP : escalones*huella;
   // DIAGONAL por ARRIBA, desde el piso: la linea que toca la punta de cada huella,
   // prolongada hasta el piso = escalones x hypot(huella, peralte). No es altura contra
   // desarrollo: ahi se mezclan las huellas con la separacion (Isaac, 7 dic 2026).
@@ -593,8 +596,8 @@ function svgElevacion(o){
   }
   if(esL && descLenP>0){ x+=descLenP; pts.push([x,y]); }
   const maxX=x, maxY=y, W=360,H=252, padL=66,padR=(esL&&flipX)?54:28,padT=26,padB=42;   // a la derecha va la cota del descanso
-  const s=Math.min((W-padL-padR)/maxX,(H-padT-padB)/maxY);
-  const X=v=> flipX ? padL+(maxX-v)*s : padL+v*s;
+  const s=Math.min((W-padL-padR)/(maxX+huella),(H-padT-padB)/maxY);
+  const X=v=> flipX ? padL+(maxX-v)*s : padL+(v+huella)*s;   // la punta (x=-huella) tambien cabe
   const Y=v=>H-padB-v*s;
   const poly=pts.map(p=>`${X(p[0]).toFixed(1)},${Y(p[1]).toFixed(1)}`).join(' ');
   const dim='#8a9199', txt='#3b4350';
@@ -626,7 +629,7 @@ function svgElevacion(o){
       `<text x="${(xc+3).toFixed(1)}" y="${((Y(0)+Y(hDesc))/2).toFixed(1)}" font-size="11" fill="#b44e23" text-anchor="start" dominant-baseline="middle">${fmt(hDesc)}</text>`;
   }
   return `<svg viewBox="0 0 ${W} ${H}" font-family="monospace">
-    <line x1="${padL}" y1="${Y(0)}" x2="${X(maxX)+6}" y2="${Y(0)}" stroke="#c7ccd2"/>
+    <line x1="${Math.min(X(-huella),X(maxX))-4}" y1="${Y(0)}" x2="${Math.max(X(-huella),X(maxX))+6}" y2="${Y(0)}" stroke="#c7ccd2"/>
     <text x="${(flipX?X(0)-2:X(0)+2).toFixed(1)}" y="${Y(0)+11}" font-size="9" fill="#9aa4b1" text-anchor="${flipX?'end':'start'}">PISO</text>
     <path d="${_lineaDiag()}" stroke="#9aa4b1" stroke-dasharray="4 3" fill="none"/>
     <polyline points="${poly}" fill="none" stroke="#DA6635" stroke-width="2" stroke-linejoin="round"/>
@@ -635,10 +638,11 @@ function svgElevacion(o){
     <line x1="${padL-16}" y1="${Y(0)}" x2="${padL-10}" y2="${Y(0)}" stroke="${dim}"/>
     <line x1="${padL-16}" y1="${Y(maxY)}" x2="${padL-10}" y2="${Y(maxY)}" stroke="${dim}"/>
     <text x="${padL-19}" y="${((Y(0)+Y(maxY))/2).toFixed(1)}" font-size="12" fill="${txt}" text-anchor="end" dominant-baseline="middle">${fmt(altura)}</text>
-    <line x1="${X(0)}" y1="${H-padB+15}" x2="${X(maxX)}" y2="${H-padB+15}" stroke="${dim}"/>
-    <line x1="${X(0)}" y1="${H-padB+12}" x2="${X(0)}" y2="${H-padB+18}" stroke="${dim}"/>
+    <line x1="${X(-huella)}" y1="${H-padB+15}" x2="${X(maxX)}" y2="${H-padB+15}" stroke="${dim}"/>
+    <line x1="${X(-huella)}" y1="${H-padB+12}" x2="${X(-huella)}" y2="${H-padB+18}" stroke="${dim}"/>
+    <text x="${((X(-huella)+X(0))/2).toFixed(1)}" y="${Y(0)-4}" font-size="8" fill="#b44e23" text-anchor="middle">punta</text>
     <line x1="${X(maxX)}" y1="${H-padB+12}" x2="${X(maxX)}" y2="${H-padB+18}" stroke="${dim}"/>
-    <text x="${((X(0)+X(maxX))/2).toFixed(1)}" y="${H-padB+30}" font-size="13" fill="${txt}" text-anchor="middle">desarrollo ${fmt(esL?maxX:desarrollo)}</text>
+    <text x="${((X(-huella)+X(maxX))/2).toFixed(1)}" y="${H-padB+30}" font-size="13" fill="${txt}" text-anchor="middle">desarrollo ${fmt(desarrollo)}</text>
     <text x="${X(maxX*0.5).toFixed(1)}" y="${(Y(maxY*0.1)).toFixed(1)}" font-size="13" fill="${txt}" text-anchor="middle">diag ${fmt(diagonal)}</text>
     <text x="${padL}" y="${padT-6}" font-size="11" fill="#7a828c">huella ${fmt(huella)} · peralte ${fmt2(peralte)}</text>
   </svg>`;
@@ -646,8 +650,11 @@ function svgElevacion(o){
 
 function svgPlan_recta(escalones,huella,ancho,flipX){
   const nH=Math.max(1,escalones-1), L=nH*huella, W=360,H=182,padL=20,padR=54,padT=16,padB=44;
-  const s=Math.min((W-padL-padR)/L,(H-padT-padB)/ancho);
-  const x0=padL,y0=padT+(H-padT-padB-ancho*s)/2;
+  const s=Math.min((W-padL-padR)/(L+huella),(H-padT-padB)/ancho);
+  // La punta (una huella mas, del lado del escalon 1) va punteada: se corta al final
+  // pero cuenta para fabricar (Isaac, 8 dic 2026).
+  const x0=padL+(flipX?huella*s:0),y0=padT+(H-padT-padB-ancho*s)/2;
+  const xp=flipX?x0-huella*s:x0+L*s;
   const dim='#8a9199',txt='#3b4350';
   let lines='',nums='';
   for(let i=1;i<nH;i++){const xx=x0+i*huella*s;lines+=`<line x1="${xx.toFixed(1)}" y1="${y0.toFixed(1)}" x2="${xx.toFixed(1)}" y2="${(y0+ancho*s).toFixed(1)}" stroke="#DA6635" stroke-width="0.8" opacity="0.75"/>`;}
@@ -655,11 +662,13 @@ function svgPlan_recta(escalones,huella,ancho,flipX){
   const yb=y0+ancho*s;
   return `<svg viewBox="0 0 ${W} ${H}" font-family="monospace">
     <rect x="${x0}" y="${y0.toFixed(1)}" width="${(L*s).toFixed(1)}" height="${(ancho*s).toFixed(1)}" fill="#FAECE7" stroke="#DA6635" stroke-width="1.5"/>
+    <rect x="${xp.toFixed(1)}" y="${y0.toFixed(1)}" width="${(huella*s).toFixed(1)}" height="${(ancho*s).toFixed(1)}" fill="none" stroke="#DA6635" stroke-width="1" stroke-dasharray="4 3"/>
+    <text x="${(xp+huella*s/2).toFixed(1)}" y="${(y0+ancho*s/2).toFixed(1)}" font-size="8" fill="#b44e23" text-anchor="middle" dominant-baseline="middle">punta</text>
     ${lines}${nums}
-    <line x1="${x0}" y1="${(yb+16).toFixed(1)}" x2="${(x0+L*s).toFixed(1)}" y2="${(yb+16).toFixed(1)}" stroke="${dim}"/>
-    <text x="${(x0+L*s/2).toFixed(1)}" y="${(yb+31).toFixed(1)}" font-size="13" fill="${txt}" text-anchor="middle">desarrollo ${fmt(L)}</text>
-    <line x1="${(x0+L*s+13).toFixed(1)}" y1="${y0.toFixed(1)}" x2="${(x0+L*s+13).toFixed(1)}" y2="${yb.toFixed(1)}" stroke="${dim}"/>
-    <text x="${(x0+L*s+18).toFixed(1)}" y="${(y0+ancho*s/2).toFixed(1)}" font-size="13" fill="${txt}" dominant-baseline="middle">${fmt(ancho)}</text>
+    <line x1="${Math.min(x0,xp).toFixed(1)}" y1="${(yb+16).toFixed(1)}" x2="${(Math.max(x0+L*s,xp+huella*s)).toFixed(1)}" y2="${(yb+16).toFixed(1)}" stroke="${dim}"/>
+    <text x="${((Math.min(x0,xp)+Math.max(x0+L*s,xp+huella*s))/2).toFixed(1)}" y="${(yb+31).toFixed(1)}" font-size="13" fill="${txt}" text-anchor="middle">desarrollo ${fmt(L+huella)}</text>
+    <line x1="${(Math.max(x0+L*s,xp+huella*s)+13).toFixed(1)}" y1="${y0.toFixed(1)}" x2="${(Math.max(x0+L*s,xp+huella*s)+13).toFixed(1)}" y2="${yb.toFixed(1)}" stroke="${dim}"/>
+    <text x="${(Math.max(x0+L*s,xp+huella*s)+18).toFixed(1)}" y="${(y0+ancho*s/2).toFixed(1)}" font-size="13" fill="${txt}" dominant-baseline="middle">${fmt(ancho)}</text>
   </svg>`;
 }
 
